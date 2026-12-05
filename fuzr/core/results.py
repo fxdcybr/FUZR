@@ -1,5 +1,7 @@
+
 import json
 from datetime import datetime, timezone
+from html import escape
 from pathlib import Path
 
 
@@ -7,44 +9,244 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REPORTS_DIR = PROJECT_ROOT / "reports"
 CRASHES_DIR = PROJECT_ROOT / "crashes"
 
+ANOMALY_STATUSES = {"crash", "timeout", "server_error"}
+OTHER_ERROR_STATUSES = {"nonzero_exit", "request_error"}
 
-def save_report(mode, target, results):
-    """Save a JSON report and preserve inputs that caused anomalies."""
-    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-    CRASHES_DIR.mkdir(parents=True, exist_ok=True)
 
-    counts = {
+def build_summary(results):
+    """Calculate the fuzzing execution summary."""
+    return {
         "total": len(results),
-        "passed": sum(item["status"] == "ok" for item in results),
-        "crashes": sum(item["status"] == "crash" for item in results),
-        "timeouts": sum(item["status"] == "timeout" for item in results),
-        "server_errors": sum(item["status"] == "server_error" for item in results),
+        "passed": sum(item.get("status") == "ok" for item in results),
+        "crashes": sum(item.get("status") == "crash" for item in results),
+        "timeouts": sum(item.get("status") == "timeout" for item in results),
+        "server_errors": sum(
+            item.get("status") == "server_error" for item in results
+        ),
         "other_errors": sum(
-            item["status"] in {"nonzero_exit", "request_error"}
-            for item in results
+            item.get("status") in OTHER_ERROR_STATUSES for item in results
         ),
     }
 
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    report_path = REPORTS_DIR / f"fuzr_{mode}_{timestamp}.json"
 
-    for index, item in enumerate(results, start=1):
-        if item["status"] in {"crash", "timeout", "server_error"}:
-            crash_path = CRASHES_DIR / f"{mode}_{timestamp}_{index}.txt"
-            crash_path.write_text(item.get("input", ""), encoding="utf-8")
+def generate_html_report(report):
+    """Generate a readable HTML report from fuzzing results."""
+    summary = report["summary"]
+
+    findings = [
+        (index, item)
+        for index, item in enumerate(report["results"], start=1)
+        if item.get("status") != "ok"
+    ]
+
+    if findings:
+        finding_rows = ""
+
+        for index, item in findings:
+            status = escape(str(item.get("status", "")))
+            test_input = escape(str(item.get("input", "")))
+            error = escape(str(item.get("error", "")))
+
+            result_code = item.get(
+                "http_status",
+                item.get("return_code", ""),
+            )
+
+            finding_rows += f"""
+            <tr>
+                <td>{index}</td>
+                <td>{status}</td>
+                <td><pre>{test_input}</pre></td>
+                <td>{escape(str(result_code))}</td>
+                <td>{error}</td>
+            </tr>
+            """
+    else:
+        finding_rows = """
+        <tr>
+            <td colspan="5">No anomalies detected.</td>
+        </tr>
+        """
+
+    metadata = report.get("metadata", {})
+
+    if metadata:
+        metadata_rows = "".join(
+            f"<tr><th>{escape(str(key))}</th>"
+            f"<td>{escape(str(value))}</td></tr>"
+            for key, value in metadata.items()
+        )
+    else:
+        metadata_rows = "<tr><td colspan='2'>No additional metadata.</td></tr>"
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FUZR - Fuzzing Report</title>
+
+<style>
+body {{
+    font-family: Arial, sans-serif;
+    margin: 35px;
+    background: #f4f5f8;
+    color: #222;
+}}
+
+h1 {{
+    color: #24204a;
+}}
+
+h2 {{
+    margin-top: 30px;
+    color: #34305f;
+}}
+
+.cards {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}}
+
+.card {{
+    background: white;
+    padding: 18px;
+    border-radius: 8px;
+    min-width: 110px;
+    box-shadow: 0 2px 6px #ddd;
+}}
+
+.card strong {{
+    display: block;
+    font-size: 24px;
+    margin-top: 8px;
+}}
+
+table {{
+    width: 100%;
+    border-collapse: collapse;
+    background: white;
+    margin-top: 12px;
+}}
+
+th, td {{
+    border: 1px solid #ddd;
+    padding: 10px;
+    text-align: left;
+    vertical-align: top;
+}}
+
+th {{
+    background: #29264f;
+    color: white;
+}}
+
+pre {{
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin: 0;
+}}
+
+.footer {{
+    margin-top: 30px;
+    color: #666;
+    font-size: 13px;
+}}
+</style>
+</head>
+
+<body>
+
+<h1>FUZR - Fuzzing Report</h1>
+
+<p><strong>Target:</strong> {escape(str(report["target"]))}</p>
+<p><strong>Mode:</strong> {escape(str(report["mode"]))}</p>
+<p><strong>Generated:</strong> {escape(str(report["created_at"]))}</p>
+
+<h2>Execution Summary</h2>
+
+<div class="cards">
+    <div class="card">Total Tests<strong>{summary["total"]}</strong></div>
+    <div class="card">Passed<strong>{summary["passed"]}</strong></div>
+    <div class="card">Crashes<strong>{summary["crashes"]}</strong></div>
+    <div class="card">Timeouts<strong>{summary["timeouts"]}</strong></div>
+    <div class="card">Server Errors<strong>{summary["server_errors"]}</strong></div>
+    <div class="card">Other Errors<strong>{summary["other_errors"]}</strong></div>
+</div>
+
+<h2>Execution Details</h2>
+
+<table>
+    <tr>
+        <th>Setting</th>
+        <th>Value</th>
+    </tr>
+    {metadata_rows}
+</table>
+
+<h2>Findings</h2>
+
+<table>
+    <tr>
+        <th>Case</th>
+        <th>Status</th>
+        <th>Input</th>
+        <th>HTTP Status / Exit Code</th>
+        <th>Error</th>
+    </tr>
+    {finding_rows}
+</table>
+
+<div class="footer">
+    Generated by FUZR - Automated Fuzzing and Crash Analysis Framework.
+</div>
+
+</body>
+</html>
+"""
+
+
+def save_report(mode, target, results, metadata=None):
+    """Save JSON and HTML reports and preserve anomalous inputs."""
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    CRASHES_DIR.mkdir(parents=True, exist_ok=True)
+
+    counts = build_summary(results)
+
+    now = datetime.now(timezone.utc)
+    created_at = now.isoformat()
+    timestamp = now.strftime("%Y%m%d_%H%M%S_%f")
 
     report = {
         "tool": "FUZR",
         "mode": mode,
         "target": str(target),
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": created_at,
+        "metadata": metadata or {},
         "summary": counts,
         "results": results,
     }
 
-    report_path.write_text(
+    json_path = REPORTS_DIR / f"fuzr_{mode}_{timestamp}.json"
+    html_path = REPORTS_DIR / f"fuzr_{mode}_{timestamp}.html"
+
+    for index, item in enumerate(results, start=1):
+        if item.get("status") in ANOMALY_STATUSES:
+            crash_path = CRASHES_DIR / f"{mode}_{timestamp}_{index}.txt"
+            crash_path.write_text(
+                str(item.get("input", "")),
+                encoding="utf-8",
+            )
+
+    json_path.write_text(
         json.dumps(report, indent=4, ensure_ascii=False),
         encoding="utf-8",
     )
 
-    return report_path, counts
+    html_path.write_text(
+        generate_html_report(report),
+        encoding="utf-8",
+    )
+
+    return json_path, counts
