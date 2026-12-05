@@ -1,4 +1,3 @@
-
 import ipaddress
 import socket
 import subprocess
@@ -7,6 +6,15 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
+
+
+WINDOWS_CRASH_CODES = {
+    0xC0000005,
+    0xC0000409,
+    0xC0000374,
+    0xC000001D,
+    0xC0000094,
+}
 
 
 def run_process(target, inputs, timeout=2.0):
@@ -48,10 +56,17 @@ def run_process(target, inputs, timeout=2.0):
                 "utf-8", errors="replace"
             )[:1000]
 
+            unsigned_code = completed.returncode & 0xFFFFFFFF
+
+            sanitizer_output = (
+                b"AddressSanitizer" in completed.stderr
+                or b"stack-buffer-overflow" in completed.stderr
+            )
+
             if (
                 completed.returncode < 0
-                or b"AddressSanitizer" in completed.stderr
-                or b"stack-buffer-overflow" in completed.stderr
+                or unsigned_code in WINDOWS_CRASH_CODES
+                or sanitizer_output
             ):
                 result["status"] = "crash"
             elif completed.returncode != 0:
@@ -61,7 +76,19 @@ def run_process(target, inputs, timeout=2.0):
             result["status"] = "timeout"
             result["error"] = f"Target exceeded {timeout} seconds."
 
+        except OSError as exc:
+            result["status"] = "execution_error"
+            result["error"] = str(exc)
+
         results.append(result)
+        print(
+            f"\r[*] Processed {index}/{len(inputs)} test cases",
+            end="",
+            flush=True,
+        )
+
+    if results:
+        print()
 
     return results
 
@@ -116,7 +143,6 @@ def run_http(url, parameter, inputs, timeout=3.0, delay=0.2):
     _validate_lab_url(url)
 
     results = []
-
     session = requests.Session()
     session.max_redirects = 0
 

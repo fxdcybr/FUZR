@@ -1,13 +1,13 @@
+
 import random
 import string
 
 
-def generate_inputs(count=100, seed=42):
-    """Generate a reproducible collection of fuzzing inputs."""
+def generate_inputs(count: int, seed: int = 42) -> list[str]:
     if count < 1:
-        raise ValueError("Count must be at least 1.")
+        raise ValueError("count must be greater than zero")
 
-    fixed_inputs = [
+    fixed_corpus = [
         "",
         "test",
         "admin",
@@ -21,23 +21,26 @@ def generate_inputs(count=100, seed=42):
         "A" * 256,
         "A" * 512,
         "A" * 1024,
-        "%s%s%s",
-        "%x%x%x",
-        "../../../../etc/passwd",
+        "%s%s%s%s",
+        "%x" * 20,
+        "../" * 10,
         "<script>alert(1)</script>",
         "' OR '1'='1",
-        "NULL",
         "\x00",
-        " " * 32,
-        "あ" * 32,
+        " " * 100,
+        "こんにちは",
+        "TRIGGER_CRASH",
     ]
 
-    inputs = fixed_inputs[:count]
     rng = random.Random(seed)
+    random_inputs = []
 
-    while len(inputs) < count:
+    characters = string.ascii_letters + string.digits + string.punctuation
+
+    while len(fixed_corpus) + len(random_inputs) < count:
         length = rng.randint(1, 1024)
-        alphabet = string.ascii_letters + string.digits + string.punctuation
-        inputs.append("".join(rng.choice(alphabet) for _ in range(length)))
+        random_inputs.append(
+            "".join(rng.choice(characters) for _ in range(length))
+        )
 
-    return inputs
+    return (fixed_corpus + random_inputs)[:count]
