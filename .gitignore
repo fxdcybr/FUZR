@@ -1,0 +1,12 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+targets/c/vulnerable
+targets/c/fixed
+reports/*.json
+crashes/*
+!crashes/.gitkeep
+!reports/.gitkeep
