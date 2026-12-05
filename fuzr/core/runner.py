@@ -1,88 +1,156 @@
-"""Process and HTTP fuzzing runners."""
+import ipaddress
+import socket
 import subprocess
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
 
-from fuzr.core.generators import generate_inputs
-from fuzr.core.results import save_report
 
+def run_process(target, inputs, timeout=2.0):
+    """Run generated inputs against a local executable."""
+    target_path = Path(target).expanduser().resolve()
 
-def run_process_fuzzing(target, iterations=100, timeout=2.0):
-    target = Path(target).resolve()
-    if not target.is_file():
-        raise FileNotFoundError(f"Target executable not found: {target}")
+    if not target_path.is_file():
+        raise FileNotFoundError(f"Target executable not found: {target_path}")
+
+    if timeout <= 0:
+        raise ValueError("Timeout must be greater than zero.")
 
     results = []
-    for test_number, payload in enumerate(generate_inputs(iterations), start=1):
+
+    for index, fuzz_input in enumerate(inputs, start=1):
+        result = {
+            "case": index,
+            "input": fuzz_input,
+            "status": "ok",
+            "return_code": None,
+            "output": "",
+            "error": "",
+        }
+
         try:
             completed = subprocess.run(
-                [str(target)],
-                input=payload.encode("utf-8", errors="replace") + b"\n",
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                [str(target_path)],
+                input=(fuzz_input + "\n").encode("utf-8", errors="replace"),
+                capture_output=True,
                 timeout=timeout,
-                check=False,
+                shell=False,
             )
-            crashed = completed.returncode < 0
-            results.append({
-                "test": test_number,
-                "input": repr(payload),
-                "return_code": completed.returncode,
-                "anomaly": crashed,
-                "type": "signal_termination" if crashed else "normal_exit",
-                "stderr": completed.stderr.decode("utf-8", errors="replace")[-1000:],
-            })
+
+            result["return_code"] = completed.returncode
+            result["output"] = completed.stdout.decode(
+                "utf-8", errors="replace"
+            )[:1000]
+            result["error"] = completed.stderr.decode(
+                "utf-8", errors="replace"
+            )[:1000]
+
+            if completed.returncode < 0:
+                result["status"] = "crash"
+            elif completed.returncode != 0:
+                result["status"] = "nonzero_exit"
+
         except subprocess.TimeoutExpired:
-            results.append({
-                "test": test_number,
-                "input": repr(payload),
-                "anomaly": True,
-                "type": "timeout",
-            })
+            result["status"] = "timeout"
+            result["error"] = f"Target exceeded {timeout} seconds."
 
-    return save_report("process", str(target), results)
+        results.append(result)
+
+    return results
 
 
-def run_http_fuzzing(url, parameter, iterations=20, timeout=5.0, delay=0.5):
-    """Send low-rate GET requests to one explicitly selected parameter."""
+def _validate_lab_url(url):
+    """Allow only URLs resolving to local/private lab addresses."""
+    parsed = urlparse(url)
+
+    if parsed.scheme not in {"http", "https"}:
+        raise ValueError("Only HTTP and HTTPS URLs are supported.")
+
+    if not parsed.hostname:
+        raise ValueError("The URL must contain a hostname or IP address.")
+
+    if parsed.username or parsed.password:
+        raise ValueError("URLs containing credentials are not allowed.")
+
+    try:
+        addresses = {
+            item[4][0]
+            for item in socket.getaddrinfo(
+                parsed.hostname,
+                parsed.port or (443 if parsed.scheme == "https" else 80),
+                type=socket.SOCK_STREAM,
+            )
+        }
+    except socket.gaierror as exc:
+        raise ValueError(f"Could not resolve target host: {exc}") from exc
+
+    if not addresses:
+        raise ValueError("The target host did not resolve to an IP address.")
+
+    for address in addresses:
+        ip = ipaddress.ip_address(address)
+        if not (ip.is_private or ip.is_loopback or ip.is_link_local):
+            raise ValueError(
+                "HTTP fuzzing is restricted to local/private lab addresses."
+            )
+
+
+def run_http(url, parameter, inputs, timeout=3.0, delay=0.2):
+    """Send controlled GET requests to one parameter on one lab endpoint."""
+    if not parameter or not parameter.strip():
+        raise ValueError("A query parameter name is required.")
+
+    if timeout <= 0:
+        raise ValueError("Timeout must be greater than zero.")
+
+    if delay < 0:
+        raise ValueError("Delay cannot be negative.")
+
+    _validate_lab_url(url)
+
     results = []
-    session = requests.Session()
 
-    for test_number, payload in enumerate(generate_inputs(iterations), start=1):
+    session = requests.Session()
+    session.max_redirects = 0
+
+    for index, fuzz_input in enumerate(inputs, start=1):
+        result = {
+            "case": index,
+            "input": fuzz_input,
+            "status": "ok",
+            "http_status": None,
+            "response_length": 0,
+            "error": "",
+        }
+
         try:
             response = session.get(
                 url,
-                params={parameter: payload},
+                params={parameter: fuzz_input},
                 timeout=timeout,
                 allow_redirects=False,
-                headers={"User-Agent": "FUZR-educational-fuzzer/0.1"},
             )
-            anomaly = response.status_code >= 500
-            results.append({
-                "test": test_number,
-                "input": repr(payload),
-                "status_code": response.status_code,
-                "response_bytes": len(response.content),
-                "anomaly": anomaly,
-                "type": "http_server_error" if anomaly else "http_response",
-            })
-        except requests.Timeout:
-            results.append({
-                "test": test_number,
-                "input": repr(payload),
-                "anomaly": True,
-                "type": "timeout",
-            })
-        except requests.RequestException as exc:
-            results.append({
-                "test": test_number,
-                "input": repr(payload),
-                "anomaly": True,
-                "type": "request_error",
-                "error": str(exc),
-            })
-        time.sleep(max(0.0, delay))
 
-    return save_report("http", url, results)
+            result["http_status"] = response.status_code
+            result["response_length"] = len(response.content)
+
+            if 500 <= response.status_code <= 599:
+                result["status"] = "server_error"
+
+        except requests.Timeout:
+            result["status"] = "timeout"
+            result["error"] = f"Request exceeded {timeout} seconds."
+
+        except requests.RequestException as exc:
+            result["status"] = "request_error"
+            result["error"] = str(exc)
+
+        results.append(result)
+
+        if delay:
+            time.sleep(delay)
+
+    session.close()
+    return results

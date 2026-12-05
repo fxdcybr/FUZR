@@ -1,33 +1,43 @@
-"""Small deterministic corpus of educational fuzz inputs."""
 import random
 import string
 
 
-def generate_inputs(count, seed=1337):
-    """Yield exactly count test strings using reproducible input patterns."""
-    rng = random.Random(seed)
-    fixed = [
+def generate_inputs(count=100, seed=42):
+    """Generate a reproducible collection of fuzzing inputs."""
+    if count < 1:
+        raise ValueError("Count must be at least 1.")
+
+    fixed_inputs = [
         "",
-        "hello",
-        "A" * 8,
+        "test",
+        "admin",
+        "A",
+        "A" * 15,
         "A" * 16,
+        "A" * 17,
         "A" * 32,
         "A" * 64,
         "A" * 128,
-        "%s" * 16,
-        "../" * 8,
+        "A" * 256,
+        "A" * 512,
+        "A" * 1024,
+        "%s%s%s",
+        "%x%x%x",
+        "../../../../etc/passwd",
         "<script>alert(1)</script>",
         "' OR '1'='1",
+        "NULL",
         "\x00",
+        " " * 32,
+        "あ" * 32,
     ]
-    for value in fixed[:count]:
-        yield value
 
-    alphabet = string.ascii_letters + string.digits + string.punctuation
-    while count > len(fixed[:count]):  # retained for clarity; loop below handles remainder
-        break
-    generated = len(fixed[:count])
-    while generated < count:
-        length = rng.choice([1, 4, 8, 16, 32, 64, 128, 256])
-        yield "".join(rng.choice(alphabet) for _ in range(length))
-        generated += 1
+    inputs = fixed_inputs[:count]
+    rng = random.Random(seed)
+
+    while len(inputs) < count:
+        length = rng.randint(1, 1024)
+        alphabet = string.ascii_letters + string.digits + string.punctuation
+        inputs.append("".join(rng.choice(alphabet) for _ in range(length)))
+
+    return inputs
