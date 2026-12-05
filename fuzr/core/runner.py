@@ -1,3 +1,4 @@
+
 import ipaddress
 import socket
 import subprocess
@@ -47,7 +48,11 @@ def run_process(target, inputs, timeout=2.0):
                 "utf-8", errors="replace"
             )[:1000]
 
-            if completed.returncode < 0:
+            if (
+                completed.returncode < 0
+                or b"AddressSanitizer" in completed.stderr
+                or b"stack-buffer-overflow" in completed.stderr
+            ):
                 result["status"] = "crash"
             elif completed.returncode != 0:
                 result["status"] = "nonzero_exit"
@@ -115,42 +120,45 @@ def run_http(url, parameter, inputs, timeout=3.0, delay=0.2):
     session = requests.Session()
     session.max_redirects = 0
 
-    for index, fuzz_input in enumerate(inputs, start=1):
-        result = {
-            "case": index,
-            "input": fuzz_input,
-            "status": "ok",
-            "http_status": None,
-            "response_length": 0,
-            "error": "",
-        }
+    try:
+        for index, fuzz_input in enumerate(inputs, start=1):
+            result = {
+                "case": index,
+                "input": fuzz_input,
+                "status": "ok",
+                "http_status": None,
+                "response_length": 0,
+                "error": "",
+            }
 
-        try:
-            response = session.get(
-                url,
-                params={parameter: fuzz_input},
-                timeout=timeout,
-                allow_redirects=False,
-            )
+            try:
+                response = session.get(
+                    url,
+                    params={parameter: fuzz_input},
+                    timeout=timeout,
+                    allow_redirects=False,
+                )
 
-            result["http_status"] = response.status_code
-            result["response_length"] = len(response.content)
+                result["http_status"] = response.status_code
+                result["response_length"] = len(response.content)
 
-            if 500 <= response.status_code <= 599:
-                result["status"] = "server_error"
+                if 500 <= response.status_code <= 599:
+                    result["status"] = "server_error"
 
-        except requests.Timeout:
-            result["status"] = "timeout"
-            result["error"] = f"Request exceeded {timeout} seconds."
+            except requests.Timeout:
+                result["status"] = "timeout"
+                result["error"] = f"Request exceeded {timeout} seconds."
 
-        except requests.RequestException as exc:
-            result["status"] = "request_error"
-            result["error"] = str(exc)
+            except requests.RequestException as exc:
+                result["status"] = "request_error"
+                result["error"] = str(exc)
 
-        results.append(result)
+            results.append(result)
 
-        if delay:
-            time.sleep(delay)
+            if delay:
+                time.sleep(delay)
 
-    session.close()
+    finally:
+        session.close()
+
     return results

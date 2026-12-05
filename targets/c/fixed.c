@@ -1,22 +1,34 @@
-/* Safer counterpart for the FUZR before/after comparison. */
+
 #include <stdio.h>
 #include <string.h>
 
-int main(void) {
-    char input[1024];
+int main(void)
+{
     char username[16];
+    char input[1024];
 
-    if (fgets(input, sizeof(input), stdin) == NULL) {
-        return 0;
-    }
+    printf("Enter username: ");
+    fflush(stdout);
 
-    input[strcspn(input, "\n")] = '\0';
-    if (strlen(input) >= sizeof(username)) {
-        fprintf(stderr, "Input rejected: username is too long.\n");
+    if (fgets(input, sizeof(input), stdin) == NULL)
+    {
+        fprintf(stderr, "[-] Failed to read input.\n");
         return 1;
     }
 
-    memcpy(username, input, strlen(input) + 1);
-    printf("Welcome, %s\n", username);
+    input[strcspn(input, "\n")] = '\0';
+
+    size_t input_length = strlen(input);
+
+    if (input_length >= sizeof(username))
+    {
+        printf("[-] Input rejected: username is too long.\n");
+        return 0;
+    }
+
+    memcpy(username, input, input_length + 1);
+
+    printf("[+] Welcome, %s!\n", username);
+
     return 0;
 }
