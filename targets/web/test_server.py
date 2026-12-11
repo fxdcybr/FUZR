@@ -37,8 +37,8 @@ class FUZRTestHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("127.0.0.1", 8000), FUZRTestHandler)
-    print("[+] FUZR test server running at http://127.0.0.1:8000")
+    server = ThreadingHTTPServer(("127.0.0.1", 8881), FUZRTestHandler)
+    print("[+] FUZR test server running at http://127.0.0.1:8881")
     print("[+] Press Ctrl+C to stop.")
     try:
         server.serve_forever()

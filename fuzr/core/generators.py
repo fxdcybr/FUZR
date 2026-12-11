@@ -11,7 +11,6 @@ def generate_inputs(count: int, seed: int = 42) -> list[str]:
         "",
         "test",
         "admin",
-        "TRIGGER_HTTP_500",
         "A",
         "A" * 15,
         "A" * 16,

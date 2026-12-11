@@ -4,9 +4,17 @@ __pycache__/
 *.py[cod]
 .DS_Store
 Thumbs.db
+
+# Compiled C targets
 targets/c/vulnerable
 targets/c/fixed
-reports/*.json
+targets/c/crash_test
+targets/c/vulnerable-asan
+targets/c/fixed-asan
+targets/c/*.exe
+
+# Generated output
+reports/*
+!reports/.gitkeep
 crashes/*
 !crashes/.gitkeep
-!reports/.gitkeep

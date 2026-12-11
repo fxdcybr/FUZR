@@ -57,7 +57,6 @@ def run_process(target, inputs, timeout=2.0):
             )[:1000]
 
             unsigned_code = completed.returncode & 0xFFFFFFFF
-
             sanitizer_output = (
                 b"AddressSanitizer" in completed.stderr
                 or b"stack-buffer-overflow" in completed.stderr
@@ -129,8 +128,15 @@ def _validate_lab_url(url):
             )
 
 
-def run_http(url, parameter, inputs, timeout=3.0, delay=0.2):
-    """Send controlled GET requests to one parameter on one lab endpoint."""
+def run_http(
+    url,
+    parameter,
+    inputs,
+    timeout=3.0,
+    delay=0.2,
+    fixed_params=None,
+):
+    """Fuzz one GET parameter while preserving other query parameters."""
     if not parameter or not parameter.strip():
         raise ValueError("A query parameter name is required.")
 
@@ -139,6 +145,20 @@ def run_http(url, parameter, inputs, timeout=3.0, delay=0.2):
 
     if delay < 0:
         raise ValueError("Delay cannot be negative.")
+
+    fixed_params = fixed_params or {}
+
+    if not isinstance(fixed_params, dict):
+        raise ValueError("Fixed parameters must be provided as a dictionary.")
+
+    for key in fixed_params:
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("Fixed parameter names cannot be empty.")
+
+    if parameter in fixed_params:
+        raise ValueError(
+            "The fuzzed parameter cannot also be a fixed parameter."
+        )
 
     _validate_lab_url(url)
 
@@ -158,9 +178,12 @@ def run_http(url, parameter, inputs, timeout=3.0, delay=0.2):
             }
 
             try:
+                request_params = dict(fixed_params)
+                request_params[parameter] = fuzz_input
+
                 response = session.get(
                     url,
-                    params={parameter: fuzz_input},
+                    params=request_params,
                     timeout=timeout,
                     allow_redirects=False,
                 )
@@ -180,11 +203,19 @@ def run_http(url, parameter, inputs, timeout=3.0, delay=0.2):
                 result["error"] = str(exc)
 
             results.append(result)
+            print(
+                f"\r[*] Processed {index}/{len(inputs)} test cases",
+                end="",
+                flush=True,
+            )
 
             if delay:
                 time.sleep(delay)
 
     finally:
         session.close()
+
+    if results:
+        print()
 
     return results

@@ -10,7 +10,7 @@ REPORTS_DIR = PROJECT_ROOT / "reports"
 CRASHES_DIR = PROJECT_ROOT / "crashes"
 
 ANOMALY_STATUSES = {"crash", "timeout", "server_error"}
-OTHER_ERROR_STATUSES = {"nonzero_exit", "request_error"}
+OTHER_ERROR_STATUSES = {"nonzero_exit", "request_error", "execution_error"}
 
 
 def build_summary(results):
