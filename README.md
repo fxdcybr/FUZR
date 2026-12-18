@@ -1,381 +1,420 @@
-<div align="center">
 
-# FUZR
+# FUZR — HTTP Application Fuzzing Framework
 
-### Automated Fuzzing & Crash Analysis Framework
+<p align="center">
+  <img src="assets/fuzr_logo.png" alt="FUZR Logo" width="420">
+</p>
 
-**Find. Fuzz. Fix.**
-
-![Python](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)
-![C](https://img.shields.io/badge/C-test%20targets-A8B9CC?logo=c&logoColor=black)
-![Platform](https://img.shields.io/badge/platform-Kali%20Linux%20%7C%20Windows-lightgrey)
-
-A lightweight Python fuzzing framework for local executables and HTTP GET parameters, with anomaly detection, input preservation, and JSON/HTML reporting.
-
-</div>
+<p align="center">
+  <strong>FIND. FUZZ. FIX.</strong>
+  <br>
+  An Interactive HTTP/HTTPS Application Fuzzing Framework
+</p>
 
 ---
 
 ## Overview
 
-FUZR automates a basic fuzz-testing workflow:
+FUZR is a lightweight, interactive Python-based application fuzzing framework designed to examine how web applications handle unexpected, malformed, oversized, randomized, and boundary-based input.
 
-1. Generate predefined and randomized test inputs.
-2. Deliver inputs to a selected local executable or HTTP endpoint.
-3. Observe process outcomes or HTTP responses.
-4. Classify recognized anomalies.
-5. Save JSON and HTML reports and preserve inputs associated with selected anomalies.
+It sends automatically generated inputs to selected HTTP/HTTPS application parameters, monitors the resulting responses, classifies observed behavior, and generates structured PDF reports.
 
-FUZR is an educational prototype designed to be small enough to understand, test, and extend.
+FUZR was developed as an educational cybersecurity project with a focus on web application input handling, controlled fuzzing, and automated response analysis.
 
-| Mode | Target | Input delivery | Observations |
-|---|---|---|---|
-| Process | Local executable | Standard input | Recognized crashes, timeouts, abnormal exit codes |
-| HTTP | Authorized local/private HTTP endpoint | One selected GET query parameter | HTTP 5xx responses, timeouts, request errors |
+The framework is intended for authorized testing environments, including OWASP Broken Web Applications (BWA), Mutillidae, Metasploitable web services, and other locally hosted or explicitly authorized HTTP/HTTPS endpoints.
 
 ## Features
 
-### Input generation
-- Predefined test corpus and seeded random inputs.
-- Configurable input count.
-- Reproducible generation using a random seed.
-- Boundary-length strings, special characters, malformed strings, and edge cases.
+- **Interactive Terminal Interface:** Menu-driven interface for configuring and executing fuzzing sessions.
+- **HTTP and HTTPS Support:** Tests authorized HTTP and HTTPS endpoints.
+- **Multiple Request Types:** Supports GET query parameters, POST form fields, and POST JSON fields.
+- **Automated Input Generation:** Generates empty, randomized, malformed, oversized, special-character, and boundary-length inputs.
+- **Configurable Testing:** Configure request count, timeout, request delay, maximum input length, and random seed.
+- **Response Monitoring:** Records HTTP status codes, response sizes, response times, and request errors.
+- **Result Classification:** Categorizes successful responses, client errors, server errors, warnings, timeouts, and other request errors.
+- **PDF Reporting:** Generates formatted A4 PDF reports using ReportLab.
+- **Custom PDF Branding:** Includes the FUZR logo, structured tables, page borders, and page numbering.
+- **Report History:** Lists and opens previously generated PDF reports through the interactive interface.
+- **Target Validation:** Restricts resolved target addresses to private, loopback, or link-local IP ranges.
 
-### Process mode
-- Runs a local executable for each generated input.
-- Sends each input through standard input.
-- Applies a per-execution timeout.
-- Recognizes selected operating-system crash codes and AddressSanitizer diagnostics.
-- Records output, error text, and return codes.
+## Project Scope
 
-### HTTP mode
-- Sends GET requests to one selected query parameter.
-- Preserves existing query parameters in the URL.
-- Supports additional fixed query parameters using repeatable `--fixed-param` options.
-- Configurable request count, timeout, and delay.
-- Records HTTP status codes and response lengths.
-- Restricts targets to loopback, private, or link-local IP addresses.
+FUZR focuses specifically on HTTP-based application fuzzing.
 
-### Reporting
-- JSON and HTML reports for each run.
-- Execution settings and summary counts.
-- Individual test results and error details.
-- Preserves inputs associated with crashes, timeouts, and HTTP 5xx responses.
+Its current functionality includes:
 
-## Project structure
+- HTTP GET query parameter fuzzing.
+- HTTP POST form field fuzzing.
+- HTTP POST JSON field fuzzing.
+- HTTP and HTTPS endpoint support.
+- Automated input generation.
+- HTTP response monitoring.
+- Response classification.
+- PDF report generation.
+
+FUZR is not intended to be a complete vulnerability scanner, penetration testing suite, load-testing utility, or automated exploitation framework.
+
+## How FUZR Works
+
+A typical fuzzing session follows this workflow:
+
+1. **Target Selection:** The user enters an authorized HTTP/HTTPS endpoint.
+2. **Request Configuration:** The user selects GET, POST form, or POST JSON.
+3. **Parameter Selection:** The user identifies the parameter or field to fuzz.
+4. **Input Generation:** FUZR generates inputs according to the selected configuration.
+5. **Request Execution:** Generated inputs are sent to the target.
+6. **Response Monitoring:** FUZR records HTTP responses, response sizes, execution times, and request errors.
+7. **Result Classification:** Responses are categorized for easier analysis.
+8. **PDF Report Generation:** FUZR produces a report containing the testing configuration, execution summary, and individual request results.
+
+## Supported Testing Types
+
+| Testing Type | Description |
+|---|---|
+| HTTP GET | Fuzzes URL query parameters. |
+| HTTP POST Form | Fuzzes form-encoded POST fields. |
+| HTTP POST JSON | Fuzzes JSON POST fields. |
+| HTTPS | Supports encrypted HTTP connections through Python Requests. |
+
+### Input Generation
+
+FUZR generates different types of inputs to observe how an application handles unexpected data.
+
+Examples include:
+
+- Empty values.
+- Randomized strings.
+- Oversized inputs.
+- Special characters.
+- Malformed strings.
+- Unexpected input combinations.
+- Boundary-length inputs.
+
+The number and maximum length of generated inputs can be configured by the user.
+
+## Technology Stack
+
+| Component | Technology |
+|---|---|
+| Programming Language | Python 3 |
+| HTTP Request Handling | Requests |
+| PDF Report Generation | ReportLab |
+| Terminal Interface | Python CLI |
+| Automated Testing | Python unittest |
+
+## Project Structure
 
 ```text
 FUZR/
+│
+├── assets/
+│   └── fuzr_logo.png
+│
 ├── fuzr/
 │   ├── __init__.py
+│   ├── __main__.py
 │   ├── cli.py
+│   │
 │   └── core/
 │       ├── __init__.py
 │       ├── generators.py
 │       ├── runner.py
 │       └── results.py
-├── targets/
-│   ├── c/
-│   │   ├── vulnerable.c
-│   │   ├── fixed.c
-│   │   ├── crash_test.c
-│   │   └── Makefile
-│   └── web/
-│       ├── README.md
-│       └── test_server.py
-├── corpus/
-├── crashes/
+│
 ├── reports/
+│   └── .gitkeep
+│
 ├── tests/
 │   ├── test_generators.py
 │   └── test_runner.py
+│
+├── test_server.py
 ├── .gitignore
 ├── requirements.txt
 └── README.md
 ```
 
+### Core Modules
+
+| File | Responsibility |
+|---|---|
+| `fuzr/cli.py` | Interactive terminal interface and fuzzing configuration. |
+| `fuzr/core/generators.py` | Generates fuzzing inputs. |
+| `fuzr/core/runner.py` | Validates target URLs, executes HTTP requests, and collects responses. |
+| `fuzr/core/results.py` | Calculates execution summaries and generates PDF reports. |
+| `fuzr/__main__.py` | Enables execution through `python -m fuzr`. |
+| `assets/fuzr_logo.png` | Logo displayed at the beginning of generated PDF reports. |
+| `test_server.py` | Local test server used for controlled development and testing. |
+| `tests/` | Automated unit tests for the framework. |
+| `reports/` | Stores generated PDF reports locally. |
+
+## Requirements
+
+- Python 3.10 or later.
+- pip.
+- Requests.
+- ReportLab.
+- An authorized HTTP/HTTPS testing endpoint.
+- A virtual environment (recommended).
+
+Dependencies are listed in `requirements.txt`.
+
 ## Installation
 
-### 1. Clone the repository
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/fxdcybr/FUZR.git
 cd FUZR
 ```
 
-### 2. Create and activate a virtual environment
+### 2. Create a Virtual Environment
 
-**Windows PowerShell**
+**Windows PowerShell:**
+
 ```powershell
 python -m venv .venv
+```
+
+**Linux:**
+
+```bash
+python3 -m venv .venv
+```
+
+### 3. Activate the Virtual Environment
+
+**Windows PowerShell:**
+
+```powershell
 .venv\Scripts\Activate.ps1
 ```
 
-**Kali Linux / Linux**
+**Linux:**
+
 ```bash
-python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-### 3. Install dependencies
+### 4. Install Dependencies
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-### 4. View the CLI
+## Running FUZR
+
+Run the following command from the project root directory:
 
 ```bash
-python -m fuzr.cli --help
-python -m fuzr.cli process --help
-python -m fuzr.cli http --help
+python -m fuzr
 ```
 
-## CLI appearance
-
-FUZR displays an ASCII banner when a fuzzing run starts:
+The interactive terminal interface provides these options:
 
 ```text
-  ______ _   _ ______
- |  ____| | | |___  /
- | |__  | | | |  / /
- |  __| | | | | / /
- | |    | |_| |/ /__
- |_|     \___//_____|
-
-       FIND. FUZZ. FIX.
+[1] Start HTTP/HTTPS Fuzzing
+[2] View Previous PDF Reports
+[3] Configure Testing Settings
+[4] About FUZR
+[0] Exit
 ```
 
-ANSI colors are used in interactive terminals and omitted when output is redirected or `NO_COLOR` is set.
+Select an option to navigate through the framework.
 
-## Usage
+## Starting a Fuzzing Session
 
-### Process mode
+When starting a fuzzing session, FUZR guides the user through the following steps:
 
-Run a local executable repeatedly, passing each generated input through standard input.
+1. Enter the target URL.
+2. Select the request type.
+3. Enter the parameter or field to fuzz.
+4. Specify additional fields that should be preserved, if required.
+5. Confirm that the target is owned by the user or that explicit testing permission has been obtained.
+6. Configure the fuzzing parameters.
+7. Execute the fuzzing session.
+8. Review the execution summary and generated PDF report.
 
-**Linux / Kali**
-```bash
-python -m fuzr.cli process --target ./targets/c/vulnerable --count 100 --timeout 2 --seed 42
-```
+### Testing Configuration
 
-**Windows PowerShell**
-```powershell
-python -m fuzr.cli process --target .\targets\c\vulnerable.exe --count 100 --timeout 2 --seed 42
-```
+| Parameter | Default | Allowed Range |
+|---|---:|---|
+| Request Count | 50 | 1–5000 |
+| Timeout | 5 seconds | 1–60 seconds |
+| Request Delay | 0.5 seconds | 0.1–30 seconds |
+| Maximum Input Length | 1024 characters | 1–4096 characters |
+| Random Seed | 42 | 0–2147483647 |
 
-| Argument | Required | Default | Description |
-|---|:---:|---:|---|
-| `--target` | Yes | — | Executable path |
-| `--count` | No | `100` | Number of generated inputs |
-| `--timeout` | No | `2` | Timeout per execution, in seconds |
-| `--seed` | No | `42` | Random seed |
+The random seed allows generated inputs to be reproduced when the same configuration and generator implementation are used.
 
-### HTTP mode
+## Understanding the Results
 
-HTTP mode fuzzes one GET query parameter. Existing query parameters in `--url` are retained. Additional fixed parameters can be supplied with `--fixed-param`.
+FUZR classifies HTTP responses and request failures into the following categories:
 
-**Generic example**
-```bash
-python -m fuzr.cli http \
-  --url "http://127.0.0.1:8000/" \
-  --param input \
-  --count 50 \
-  --timeout 3 \
-  --delay 0.2 \
-  --seed 42
-```
-
-**Example with additional required parameters**
-```bash
-python -m fuzr.cli http \
-  --url "http://BWA-IP/mutillidae/index.php?page=user-info.php" \
-  --param username \
-  --fixed-param "password=test" \
-  --fixed-param "user-info-php-submit-button=View Account Details" \
-  --count 10 \
-  --timeout 3 \
-  --delay 0.5 \
-  --seed 42
-```
-
-Replace `BWA-IP` with the address of your own isolated lab VM. The example uses dummy credentials; do not put real passwords, session cookies, or tokens in command arguments or reports.
-
-| Argument | Required | Default | Description |
-|---|:---:|---:|---|
-| `--url` | Yes | — | Full HTTP endpoint URL; existing query string is retained |
-| `--param` | Yes | — | The single query parameter to fuzz |
-| `--fixed-param KEY=VALUE` | No | — | Additional fixed query parameter; repeat for multiple values |
-| `--count` | No | `50` | Number of generated requests |
-| `--timeout` | No | `3` | Timeout per request, in seconds |
-| `--delay` | No | `0.2` | Delay between requests, in seconds |
-| `--seed` | No | `42` | Random seed |
-
-HTTP mode currently supports GET requests only. It does not submit POST bodies or automatically manage authentication.
-
-## Building the C targets
-
-The `targets/c/` directory contains sample programs:
-
-| File | Purpose |
+| Classification | Meaning |
 |---|---|
-| `vulnerable.c` | Intentionally unsafe input handling for controlled testing |
-| `fixed.c` | Safer version with input-length validation |
-| `crash_test.c` | Deliberate crash fixture for validating crash classification |
+| `ok` | HTTP response status between 200 and 399. |
+| `warning` | HTTP 408 or 429 response. |
+| `client_error` | HTTP 4xx response other than 408 and 429. |
+| `server_error` | HTTP 5xx response. |
+| `unexpected_status` | Other HTTP status codes. |
+| `timeout` | Request exceeded the configured timeout. |
+| `request_error` | Another request-related failure occurred. |
 
-### Kali Linux / Linux
+An HTTP 500 response, timeout, or unusual response does not automatically prove a vulnerability. Results require manual investigation and validation in the context of the target application.
 
-Install GCC and Make if required:
+## PDF Reporting
 
-```bash
-sudo apt update
-sudo apt install build-essential
+FUZR generates a PDF report after each completed fuzzing session.
+
+Reports are stored in the `reports/` directory.
+
+Each report contains:
+
+- FUZR logo and report identification.
+- Target URL and testing mode.
+- Report generation timestamp.
+- Testing configuration.
+- Execution summary.
+- Total number of requests.
+- Successful responses.
+- Client and server errors.
+- Warnings and timeouts.
+- Individual request results.
+- Tested input values.
+- HTTP response codes.
+- Response sizes.
+- Request execution times.
+- Request error details.
+- Analyst notes and validation disclaimer.
+
+### PDF Report Design
+
+Generated reports use:
+
+- A4 page size.
+- FUZR logo centered at the beginning of the report.
+- Times New Roman typography where available.
+- 12 pt normal body text.
+- 14–16 pt section headings.
+- Navy and cyan styling.
+- Page borders and page numbering.
+- Structured tables for request results.
+
+ReportLab's built-in Times fonts are used as a fallback if Times New Roman is unavailable.
+
+Long input values and error messages may be shortened in the PDF to preserve table layout. This affects report presentation only; it does not change the inputs sent during fuzzing.
+
+### Accessing Previous Reports
+
+Select the following option from the main menu:
+
+```text
+[2] View Previous PDF Reports
 ```
 
-Build the vulnerable and fixed targets:
+FUZR lists previously generated PDF reports and allows the user to open a selected report using the system's default PDF viewer.
 
-```bash
-make -C targets/c
-```
+## Testing the Framework
 
-Build the crash fixture:
+FUZR includes automated unit tests for its core functionality.
 
-```bash
-gcc -Wall -Wextra -g -O0 targets/c/crash_test.c -o targets/c/crash_test
-```
-
-Build the vulnerable target with AddressSanitizer:
-
-```bash
-gcc -Wall -Wextra -g -O0 -fsanitize=address -fno-omit-frame-pointer \
-  targets/c/vulnerable.c -o targets/c/vulnerable-asan
-```
-
-Build the fixed target with AddressSanitizer:
-
-```bash
-gcc -Wall -Wextra -g -O0 -fsanitize=address -fno-omit-frame-pointer \
-  targets/c/fixed.c -o targets/c/fixed-asan
-```
-
-### Windows (MinGW-w64)
-
-Compile the targets directly with GCC:
-
-```powershell
-gcc -Wall -Wextra -g -O0 .\targets\c\vulnerable.c -o .\targets\c\vulnerable.exe
-gcc -Wall -Wextra -g -O0 .\targets\c\fixed.c -o .\targets\c\fixed.exe
-gcc -Wall -Wextra -g -O0 .\targets\c\crash_test.c -o .\targets\c\crash_test.exe
-```
-
-AddressSanitizer availability depends on the compiler toolchain. The MinGW-w64 environment used during development did not provide the required ASan runtime; the Linux/Kali build was used for ASan validation.
-
-## Local HTTP test server
-
-A small local test server is included to validate HTTP mode without contacting another application.
-
-**Terminal 1 — start the server**
-```bash
-python targets/web/test_server.py
-```
-
-**Terminal 2 — run FUZR**
-```bash
-python -m fuzr.cli http --url http://127.0.0.1:8000/ --param input --count 50 --timeout 3 --delay 0.2
-```
-
-The server returns HTTP 500 for the dedicated `TRIGGER_HTTP_500` fixture. This is an intentional test condition for checking FUZR's detection and reporting pipeline, not a real vulnerability.
-
-## Result classification
-
-| Status | Meaning |
-|---|---|
-| `ok` | The process completed with an accepted exit status, or the HTTP request did not return a 5xx status |
-| `crash` | A recognized process crash condition or AddressSanitizer diagnostic was detected |
-| `timeout` | The process or HTTP request exceeded its configured timeout |
-| `server_error` | The HTTP server returned a 5xx response |
-| `nonzero_exit` | The process returned a non-zero exit code not recognized as a crash |
-| `execution_error` | The local executable could not be launched |
-| `request_error` | The HTTP request failed for another request-related reason |
-
-An anomaly is not automatically proof of an exploitable vulnerability. Results must be manually reviewed and reproduced. In particular, an HTTP 500 response is a server error, not by itself proof of SQL injection or another vulnerability.
-
-## Reports
-
-Every run creates two files under `reports/`:
-
-- A `.json` file containing structured execution data.
-- A `.html` file containing a browser-readable summary and findings.
-
-Inputs associated with crashes, timeouts, and HTTP 5xx responses are saved under `crashes/`.
-
-Open an HTML report:
-
-**Linux**
-```bash
-xdg-open reports/<report-name>.html
-```
-
-**Windows PowerShell**
-```powershell
-start .\reports\<report-name>.html
-```
-
-Generated reports and crash inputs are local artifacts and are excluded from version control by default.
-
-## Testing
-
-Run the unit tests:
+Run the tests using:
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-The tests cover:
-- Input count and validation.
-- Deterministic generation using a seed.
-- Fixed query parameter preservation.
-- HTTP 5xx classification.
-- Invalid HTTP runner options.
-- Summary counting for execution errors.
+The test suite covers:
 
-Process and HTTP fixtures can also be used for end-to-end testing.
+- Input generation.
+- Random seed reproducibility.
+- Input count validation.
+- Maximum input length validation.
+- HTTP request execution.
+- GET and POST request handling.
+- Request error classification.
+- Execution summary generation.
 
-## Architecture
+The unit tests validate the framework's internal functionality. They are separate from live testing against intentionally vulnerable applications.
 
-```mermaid
-flowchart TD
-    CLI["CLI<br/>fuzr/cli.py"] --> GEN["Input Generator<br/>core/generators.py"]
-    GEN --> EXEC{"Execution Layer<br/>core/runner.py"}
-    EXEC --> PROC["Process Runner"]
-    EXEC --> HTTP["HTTP GET Runner"]
-    PROC --> RESULTS["Result Summary and Reports<br/>core/results.py"]
-    HTTP --> RESULTS
-    RESULTS --> JSON["JSON Report"]
-    RESULTS --> HTML["HTML Report"]
-    RESULTS --> CRASH["Anomaly Input Preservation"]
+### Local Test Server
+
+A local test server is included in the repository for controlled development testing.
+
+Run it from the project root:
+
+```bash
+python test_server.py
 ```
 
-| Module | Responsibility |
-|---|---|
-| `fuzr/cli.py` | CLI arguments, banner, and execution orchestration |
-| `fuzr/core/generators.py` | Fixed and seeded-random input generation |
-| `fuzr/core/runner.py` | Process execution and HTTP GET requests |
-| `fuzr/core/results.py` | Result summaries, JSON/HTML reports, anomaly input preservation |
+The server is intended for local testing only. It is not a production web application or a substitute for testing against a deliberately vulnerable lab.
 
-## Limitations
+## Security Considerations and Limitations
 
-FUZR is an educational prototype, not a replacement for mature fuzzing frameworks or professional vulnerability scanners.
+FUZR is intended for authorized security testing in controlled environments.
 
-- HTTP mode supports GET requests only.
-- One selected query parameter is fuzzed per run; additional query parameters can be held constant.
-- No automatic crawling or endpoint discovery.
-- No automatic login, session management, or authentication workflow.
-- No POST body or multipart form fuzzing.
-- No automatic exploit generation, crash minimization, or code coverage guidance.
-- Process crash detection depends on recognizable exit conditions or diagnostic output. Memory corruption may not always cause a detectable crash, especially without instrumentation.
-- HTTP 5xx responses and timeouts require manual investigation.
+Current limitations include:
 
-## Responsible use
+- No automatic endpoint crawling or discovery.
+- No browser-based GUI testing.
+- No automated login or authentication workflows.
+- No dedicated cookie or session management workflow.
+- No custom authentication header configuration.
+- No multipart file-upload fuzzing.
+- No GraphQL or WebSocket fuzzing.
+- No automatic exploitation.
+- No automatic remote crash confirmation.
+- No code coverage-guided fuzzing.
+- No automatic vulnerability verification.
 
-Use FUZR only against local executables, applications you own, or systems for which you have explicit authorization. HTTP mode enforces a loopback/private/link-local address restriction as a basic safeguard, but this does not replace authorization or lab isolation. Keep intentionally vulnerable virtual machines isolated from untrusted networks.
+HTTPS uses Python Requests' default TLS certificate verification. Self-signed certificates are not automatically trusted unless their issuing certificate is configured in the environment.
+
+FUZR validates target URLs and restricts resolved target addresses to private, loopback, or link-local IP ranges. This is a basic safeguard, not a replacement for network isolation or authorization.
+
+## Responsible Use
+
+Only use FUZR against systems you own or have explicit permission to test.
+
+- Obtain authorization before testing.
+- Use isolated lab environments whenever possible.
+- Use dummy accounts and test data.
+- Start with conservative request counts and delays.
+- Avoid testing production systems without an approved testing plan.
+- Stop testing if the target application becomes unstable.
+- Review unusual responses manually.
+
+FUZR is not designed for stress testing or denial-of-service activity.
+
+## Future Improvements
+
+Potential future improvements include:
+
+- Additional payload generation strategies.
+- More detailed response anomaly detection.
+- Improved PDF report visualization.
+- Additional HTTP request configuration options.
+- Enhanced result analysis.
+- Expanded automated test coverage.
+
+These are potential improvements and are not necessarily implemented in the current version.
+
+## Disclaimer
+
+FUZR is an educational cybersecurity project developed for learning, experimentation, and authorized application security testing.
+
+The developer is not responsible for misuse of this framework or damage caused by unauthorized testing.
+
+Use FUZR responsibly and only against systems you own or have permission to assess.
+
+## Author
+
+**Fahad Hamid**
+
+Cybersecurity Student | Application Security & Fuzzing
+
+GitHub: [@fxdcybr](https://github.com/fxdcybr)
+
+## License
+
+Refer to the repository for licensing information.

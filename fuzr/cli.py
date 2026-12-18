@@ -1,540 +1,524 @@
 
-import argparse
+"""Interactive terminal interface for FUZR."""
+
+import json
 import os
+import platform
+import subprocess
 import sys
+import time
 
 from fuzr import __version__
 from fuzr.core.generators import generate_inputs
-from fuzr.core.results import save_report
-from fuzr.core.runner import run_http, run_process
+from fuzr.core.results import list_reports, save_report
+from fuzr.core.runner import run_http, validate_target_url
 
 
-# ---------------------------------------------------------------------------
-# FUZR banner: neon cyan letters with neon red outlines.
-# ---------------------------------------------------------------------------
+C = "\033[96m"
+P = "\033[95m"
+R = "\033[91m"
+G = "\033[92m"
+Y = "\033[93m"
+W = "\033[97m"
+D = "\033[90m"
+RESET = "\033[0m"
 
-BANNER_VERSION = __version__
+BANNER = r"""
+███████╗██╗   ██╗███████╗██████╗
+██╔════╝██║   ██║╚══███╔╝██╔══██╗
+█████╗  ██║   ██║  ███╔╝ ██████╔╝
+██╔══╝  ██║   ██║ ███╔╝  ██╔══██╗
+██║     ╚██████╔╝███████╗██║  ██║
+╚═╝      ╚═════╝ ╚══════╝╚═╝  ╚═╝
+"""
 
-_CYAN = "\033[38;5;51m"
-_RED = "\033[38;5;196m"
-_GREY = "\033[38;5;245m"
-_BOLD = "\033[1m"
-_RESET = "\033[0m"
-
-_GLYPHS = {
-    "F": [
-        "#####",
-        "#....",
-        "####.",
-        "#....",
-        "#....",
-        "#....",
-    ],
-    "U": [
-        "#...#",
-        "#...#",
-        "#...#",
-        "#...#",
-        "#...#",
-        ".###.",
-    ],
-    "Z": [
-        "#####",
-        "...##",
-        "..##.",
-        ".##..",
-        "##...",
-        "#####",
-    ],
-    "R": [
-        "####.",
-        "#...#",
-        "#...#",
-        "####.",
-        "#..#.",
-        "#...#",
-    ],
+SETTINGS = {
+    "count": 50,
+    "timeout": 5.0,
+    "delay": 0.5,
+    "max_length": 1024,
+    "seed": 42,
 }
 
 
-def _logo_grid(word="FUZR", gap=3, pad=1):
-    """Generate the logo grid with fill and outline cells."""
-    height = len(next(iter(_GLYPHS.values())))
-    rows = ["" for _ in range(height)]
-
-    for i, char in enumerate(word):
-        for row in range(height):
-            rows[row] += ("." * gap if i else "") + _GLYPHS[char][row]
-
-    width = len(rows[0]) + 2 * pad
-
-    rows = (
-        ["." * width] * pad
-        + ["." * pad + row + "." * pad for row in rows]
-        + ["." * width] * pad
-    )
-
-    grid = []
-
-    for y, row in enumerate(rows):
-        output = []
-
-        for x, char in enumerate(row):
-            if char == "#":
-                output.append("F")
-                continue
-
-            touching = any(
-                0 <= y + dy < len(rows)
-                and 0 <= x + dx < width
-                and rows[y + dy][x + dx] == "#"
-                for dy in (-1, 0, 1)
-                for dx in (-1, 0, 1)
-            )
-
-            output.append("O" if touching else " ")
-
-        grid.append(output)
-
-    return grid
+def color(text, code):
+    if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+        return str(text)
+    return f"{code}{text}{RESET}"
 
 
-def _enable_windows_ansi():
-    """Enable ANSI escape handling in Windows terminals."""
-    if os.name != "nt":
-        return True
+def clear_screen():
+    os.system("cls" if os.name == "nt" else "clear")
+
+
+def banner():
+    """Display the terminal banner without centering it."""
+
+    print(color("═" * 70, P))
+    print(color(BANNER, C))
+    print(color("APPLICATION FUZZING FRAMEWORK", P))
+    print(color("[ FIND. FUZZ. FIX. ]", C))
+    print(color(f"Version {__version__}", D))
+    print(color("═" * 70, P))
+
+
+def pause():
+    input(color("\nPress Enter to return to the main menu...", P))
+
+
+def main_menu():
+    """Display a left-aligned interactive menu."""
+
+    print(color("MAIN MENU", W))
+    print(color("═" * 70, C))
+    print(color("[1]  Start HTTP/HTTPS Fuzzing", C))
+    print(color("[2]  View Previous PDF Reports", C))
+    print(color("[3]  Configure Testing Settings", C))
+    print(color("[4]  About FUZR", C))
+    print(color("[0]  Exit", R))
+    print(color("═" * 70, C))
+
+    return input(color("FUZR > ", P)).strip()
+
+
+def ask_int(label, default, minimum, maximum):
+    raw = input(f"{label} [{default}]: ").strip()
 
     try:
-        import ctypes
-        from ctypes import wintypes
+        value = default if not raw else int(raw)
+    except ValueError:
+        raise ValueError("Please enter a valid whole number.")
 
-        kernel32 = ctypes.windll.kernel32
-        handle = kernel32.GetStdHandle(-11)
-
-        mode = wintypes.DWORD()
-
-        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
-            return False
-
-        enable_virtual_terminal = 0x0004
-
-        if mode.value & enable_virtual_terminal:
-            return True
-
-        return bool(
-            kernel32.SetConsoleMode(
-                handle,
-                mode.value | enable_virtual_terminal,
-            )
+    if not minimum <= value <= maximum:
+        raise ValueError(
+            f"Value must be between {minimum} and {maximum}."
         )
 
-    except Exception:
-        return False
+    return value
 
 
-def _use_color(stream):
-    """Detect ANSI color support and respect NO_COLOR."""
-    if "NO_COLOR" in os.environ:
-        return False
-
-    if os.environ.get("FORCE_COLOR"):
-        return _enable_windows_ansi()
-
-    if not hasattr(stream, "isatty") or not stream.isatty():
-        return False
-
-    if os.environ.get("TERM") == "dumb":
-        return False
-
-    return _enable_windows_ansi()
-
-
-def _can_encode(stream, text):
-    """Check whether the terminal can display Unicode characters."""
-    try:
-        text.encode(getattr(stream, "encoding", None) or "ascii")
-        return True
-    except (UnicodeEncodeError, LookupError):
-        return False
-
-
-def render_banner(stream=None, color=None):
-    """Generate the complete FUZR banner."""
-    stream = stream or sys.stdout
-
-    if color is None:
-        color = _use_color(stream)
-
-    block = "\N{FULL BLOCK}"
-
-    # Cyan solid fill and ASCII red outline.
-    fill_char = block if _can_encode(stream, block) else "#"
-    outline_char = "-"
-
-    if color:
-        cyan, red, grey, bold, reset = (
-            _CYAN,
-            _RED,
-            _GREY,
-            _BOLD,
-            _RESET,
-        )
-    else:
-        cyan, red, grey, bold, reset = ("",) * 5
-
-    indent = "  "
-    lines = []
-    grid = _logo_grid()
-
-    for row in grid:
-        line = indent
-        current_color = None
-
-        for cell in row:
-            if cell == "F":
-                desired_color = cyan
-                character = fill_char
-            elif cell == "O":
-                desired_color = red
-                character = outline_char
-            else:
-                desired_color = None
-                character = " "
-
-            if color and desired_color != current_color:
-                line += reset if current_color else ""
-
-                if desired_color:
-                    line += desired_color
-
-                current_color = desired_color
-
-            line += character * 2
-
-        line += reset if current_color else ""
-        lines.append(line.rstrip())
-
-    logo_width = len(grid[0]) * 2
-
-    def centre(text):
-        return indent + " " * max(
-            0,
-            (logo_width - len(text)) // 2,
-        )
-
-    tagline = "[FIND. FUZZ. FIX.]"
-    description = "AUTOMATED FUZZING & CRASH ANALYSIS FRAMEWORK"
-    version = f"FUZR v{BANNER_VERSION}"
-
-    lines.extend([
-        "",
-        centre(tagline) + bold + cyan + tagline + reset,
-        centre(description) + grey + description + reset,
-        centre(version) + grey + version + reset,
-        "",
-    ])
-
-    return "\n".join(lines) + "\n"
-
-
-def print_banner(stream=None):
-    """Print the FUZR banner without interrupting execution."""
-    stream = stream or sys.stdout
+def ask_float(label, default, minimum, maximum):
+    raw = input(f"{label} [{default}]: ").strip()
 
     try:
-        stream.write(render_banner(stream))
-        stream.flush()
-    except Exception:
-        pass
+        value = default if not raw else float(raw)
+    except ValueError:
+        raise ValueError("Please enter a valid number.")
+
+    if not minimum <= value <= maximum:
+        raise ValueError(
+            f"Value must be between {minimum} and {maximum}."
+        )
+
+    return value
 
 
-def colorize(text, color_code):
-    """Apply ANSI color to terminal output."""
-    if sys.stdout.isatty() and "NO_COLOR" not in os.environ:
-        return f"\033[{color_code}m{text}\033[0m"
+def parse_pairs(raw):
+    values = {}
 
-    return text
+    if not raw.strip():
+        return values
 
-
-# ---------------------------------------------------------------------------
-# HTTP fixed parameter handling
-# ---------------------------------------------------------------------------
-
-def parse_fixed_params(values):
-    """Convert repeated KEY=VALUE arguments into a dictionary."""
-    params = {}
-
-    for value in values:
-        if "=" not in value:
+    for pair in raw.split("&"):
+        if "=" not in pair:
             raise ValueError(
-                f"Invalid fixed parameter '{value}'. Use KEY=VALUE."
+                "Use key=value pairs separated by &."
             )
 
-        key, parameter_value = value.split("=", 1)
+        key, value = pair.split("=", 1)
 
-        if not key.strip():
-            raise ValueError("Fixed parameter names cannot be empty.")
+        if not key.strip() or key in values:
+            raise ValueError(
+                "Parameter names must be non-empty and unique."
+            )
 
-        if key in params:
-            raise ValueError(f"Duplicate fixed parameter: {key}")
+        values[key] = value
 
-        params[key] = parameter_value
-
-    return params
+    return values
 
 
-# ---------------------------------------------------------------------------
-# Argument parser
-# ---------------------------------------------------------------------------
+def show_summary(summary):
+    print("\n" + color("═" * 48, P))
+    print(color("FUZZING RESULTS", C))
+    print(color("═" * 48, P))
 
-def build_parser():
-    parser = argparse.ArgumentParser(
-        prog="fuzr",
-        description="FUZR - Automated Fuzzing and Crash Analysis Framework",
-        epilog=(
-            "Use only against executables and web applications "
-            "you own or are authorized to test."
-        ),
+    labels = [
+        ("total", "Total requests"),
+        ("passed", "2xx/3xx responses"),
+        ("client_errors", "HTTP 4xx responses"),
+        ("server_errors", "HTTP 5xx responses"),
+        ("timeouts", "Timeouts"),
+        ("warnings", "Rate-limit / 408 warnings"),
+        ("other_errors", "Other request errors"),
+    ]
+
+    for key, label in labels:
+        value = summary.get(key, 0)
+
+        shade = G if key == "passed" else (
+            R if value and key in {
+                "server_errors",
+                "timeouts",
+                "other_errors",
+            } else W
+        )
+
+        print(f"{label:<30} {color(value, shade)}")
+
+    print(color("═" * 48, P))
+
+
+def run_fuzzing():
+    print(color("\nHTTP/HTTPS APPLICATION FUZZING", C))
+    print("Supported modes: GET query, POST form, POST JSON\n")
+
+    url = input(
+        "Target URL (http:// or https://): "
+    ).strip()
+
+    validate_target_url(url)
+
+    print("\n[1] GET query parameter")
+    print("[2] POST form field")
+    print("[3] POST JSON field")
+
+    choice = input("Request type [1]: ").strip() or "1"
+
+    if choice not in {"1", "2", "3"}:
+        raise ValueError("Select 1, 2, or 3.")
+
+    method = "GET" if choice == "1" else "POST"
+
+    body_mode = (
+        "query" if choice == "1"
+        else "form" if choice == "2"
+        else "json"
     )
 
-    parser.add_argument(
-        "--version",
-        action="version",
-        version=f"%(prog)s {__version__}",
+    parameter = input(
+        "Parameter/JSON field to fuzz: "
+    ).strip()
+
+    if not parameter:
+        raise ValueError("A parameter name is required.")
+
+    if body_mode == "json":
+        raw = input(
+            'Other JSON fields as an object '
+            '(example: {"page":"login"}) [{}]: '
+        ).strip() or "{}"
+
+        base_data = json.loads(raw)
+
+        if not isinstance(base_data, dict):
+            raise ValueError(
+                "JSON template must be an object."
+            )
+    else:
+        raw = input(
+            "Other parameters to preserve "
+            "(key=value&key2=value2) [none]: "
+        )
+
+        base_data = parse_pairs(raw)
+
+    if parameter in base_data:
+        raise ValueError(
+            "The fuzzed parameter cannot also be a preserved parameter."
+        )
+
+    print("\nFUZR sends controlled malformed and boundary inputs.")
+    print("The default request rate is conservative.")
+    print("FUZR is not a load-testing tool.")
+
+    confirmation = input(
+        color(
+            "Confirm you own this target or have explicit permission? [y/N]: ",
+            Y,
+        )
+    ).strip().lower()
+
+    if confirmation != "y":
+        print(
+            color(
+                "[!] Authorization not confirmed. Test cancelled.",
+                R,
+            )
+        )
+        return
+
+    count = ask_int(
+        "Number of requests",
+        SETTINGS["count"],
+        1,
+        5000,
     )
 
-    subparsers = parser.add_subparsers(
-        dest="mode",
-        required=True,
+    timeout = ask_float(
+        "Request timeout (seconds)",
+        SETTINGS["timeout"],
+        1,
+        60,
     )
 
-    process_parser = subparsers.add_parser(
-        "process",
-        help="Fuzz a local executable.",
-        description="Run generated test inputs against a local executable.",
+    delay = ask_float(
+        "Delay between requests (seconds)",
+        SETTINGS["delay"],
+        0.1,
+        30,
     )
 
-    process_parser.add_argument(
-        "--target",
-        required=True,
-        help="Path to the target executable.",
+    max_length = ask_int(
+        "Maximum generated input length",
+        SETTINGS["max_length"],
+        1,
+        4096,
     )
 
-    process_parser.add_argument(
-        "--count",
-        type=int,
-        default=100,
-        help="Number of fuzzing inputs (default: 100).",
+    inputs = generate_inputs(
+        count,
+        SETTINGS["seed"],
+        max_length,
     )
 
-    process_parser.add_argument(
-        "--timeout",
-        type=float,
-        default=2.0,
-        help="Timeout per execution in seconds (default: 2).",
+    print(color("\n[+] Starting authorized fuzzing run...", G))
+    print(f"[*] Target: {url}")
+    print(f"[*] Method: {method}")
+    print(f"[*] Parameter: {parameter}")
+    print(f"[*] Payloads: {len(inputs)}")
+
+    results = run_http(
+        url=url,
+        parameter=parameter,
+        inputs=inputs,
+        method=method,
+        body_mode=body_mode,
+        base_data=base_data,
+        timeout=timeout,
+        delay=delay,
     )
 
-    process_parser.add_argument(
-        "--seed",
-        type=int,
-        default=42,
-        help="Random generator seed (default: 42).",
+    mode = f"http_{method.lower()}_{body_mode}"
+
+    metadata = {
+        "method": method,
+        "body_mode": body_mode,
+        "parameter": parameter,
+        "preserved_fields": list(base_data.keys()),
+        "input_count": count,
+        "timeout_seconds": timeout,
+        "request_delay_seconds": delay,
+        "maximum_input_length": max_length,
+        "random_seed": SETTINGS["seed"],
+        "authorization_confirmed": True,
+    }
+
+    report_path, summary = save_report(
+        mode,
+        url,
+        results,
+        metadata,
     )
 
-    http_parser = subparsers.add_parser(
-        "http",
-        help="Fuzz one GET parameter on an authorized lab endpoint.",
-        description=(
-            "Send generated values to one GET query parameter. "
-            "Use --fixed-param to preserve other required query parameters."
-        ),
+    show_summary(summary)
+
+    print(
+        color(
+            f"\n[+] PDF report generated: {report_path}",
+            G,
+        )
     )
 
-    http_parser.add_argument(
-        "--url",
-        required=True,
-        help="Full URL of the authorized lab endpoint.",
+    print(
+        color(
+            "\n[!] Review findings manually. "
+            "HTTP errors do not automatically prove vulnerabilities.",
+            Y,
+        )
     )
 
-    http_parser.add_argument(
-        "--param",
-        required=True,
-        help="Query parameter to fuzz.",
+
+def view_reports():
+    reports = list_reports()
+
+    print(color("\nPREVIOUS PDF REPORTS", C))
+
+    if not reports:
+        print("No PDF reports have been generated yet.")
+        return
+
+    for index, path in enumerate(reports, 1):
+        print(f"[{index}] {path.name}")
+
+    print("[0] Return")
+
+    choice = input(
+        "Select a report to open: "
+    ).strip()
+
+    if choice == "0" or not choice:
+        return
+
+    if not choice.isdigit() or not 1 <= int(choice) <= len(reports):
+        print(color("Invalid selection.", R))
+        return
+
+    path = reports[int(choice) - 1].resolve()
+
+    try:
+        if os.name == "nt":
+            os.startfile(str(path))
+        elif platform.system() == "Darwin":
+            subprocess.Popen(["open", str(path)])
+        else:
+            subprocess.Popen(
+                ["xdg-open", str(path)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+        print(color(f"[+] Opening {path}", G))
+
+    except OSError as exc:
+        print(
+            color(
+                f"Could not open report automatically: {exc}",
+                Y,
+            )
+        )
+        print(path)
+
+
+def settings_menu():
+    print(color("\nTESTING SETTINGS", C))
+    print("Press Enter to retain the current value.")
+
+    SETTINGS["count"] = ask_int(
+        "Default request count",
+        SETTINGS["count"],
+        1,
+        5000,
     )
 
-    http_parser.add_argument(
-        "--fixed-param",
-        action="append",
-        default=[],
-        metavar="KEY=VALUE",
-        help="Additional fixed query parameter; may be repeated.",
+    SETTINGS["timeout"] = ask_float(
+        "Default timeout",
+        SETTINGS["timeout"],
+        1,
+        60,
     )
 
-    http_parser.add_argument(
-        "--count",
-        type=int,
-        default=50,
-        help="Number of HTTP test inputs (default: 50).",
+    SETTINGS["delay"] = ask_float(
+        "Default delay",
+        SETTINGS["delay"],
+        0.1,
+        30,
     )
 
-    http_parser.add_argument(
-        "--timeout",
-        type=float,
-        default=3.0,
-        help="HTTP timeout in seconds (default: 3).",
+    SETTINGS["max_length"] = ask_int(
+        "Default maximum input length",
+        SETTINGS["max_length"],
+        1,
+        4096,
     )
 
-    http_parser.add_argument(
-        "--delay",
-        type=float,
-        default=0.2,
-        help="Delay between requests in seconds (default: 0.2).",
+    SETTINGS["seed"] = ask_int(
+        "Random seed",
+        SETTINGS["seed"],
+        0,
+        2147483647,
     )
 
-    http_parser.add_argument(
-        "--seed",
-        type=int,
-        default=42,
-        help="Random generator seed (default: 42).",
+    print(color("[+] Settings updated for this session.", G))
+
+
+def about():
+    print(color("\nABOUT FUZR", C))
+    print(
+        "FUZR is an application-independent HTTP input fuzzing framework."
+    )
+    print(
+        "It tests authorized web endpoints using GET, POST form, and POST JSON."
+    )
+    print("It supports HTTP and HTTPS endpoints.")
+    print(
+        "It records status codes, response sizes, elapsed time, and request errors."
+    )
+    print(
+        "FUZR generates PDF reports for completed fuzzing sessions."
+    )
+    print(
+        "It is not a vulnerability scanner, exploit framework, or load-testing tool."
+    )
+    print(
+        "Use only against systems you own or have explicit permission to test."
+    )
+    print(
+        "Targets must resolve to local/private lab addresses."
     )
 
-    return parser
-
-
-# ---------------------------------------------------------------------------
-# Results display
-# ---------------------------------------------------------------------------
-
-def print_summary(summary):
-    print()
-
-    print(colorize(
-        "========== FUZR RESULTS ==========",
-        "38;5;196",
-    ))
-
-    print(f"Total test cases : {summary['total']}")
-
-    print(colorize(
-        f"Passed           : {summary['passed']}",
-        "32",
-    ))
-
-    print(colorize(
-        f"Crashes          : {summary['crashes']}",
-        "31" if summary["crashes"] else "37",
-    ))
-
-    print(f"Timeouts         : {summary['timeouts']}")
-    print(f"Server errors    : {summary['server_errors']}")
-    print(f"Other errors     : {summary['other_errors']}")
-
-
-# ---------------------------------------------------------------------------
-# Main execution
-# ---------------------------------------------------------------------------
 
 def main():
-    parser = build_parser()
-    args = parser.parse_args()
-
     try:
-        print_banner()
+        first = True
 
-        inputs = generate_inputs(args.count, args.seed)
+        while True:
+            clear_screen()
+            banner()
 
-        if args.mode == "process":
-            print(colorize(
-                f"[*] Process mode: {args.target}",
-                "38;5;51",
-            ))
-
-            results = run_process(
-                args.target,
-                inputs,
-                args.timeout,
-            )
-
-            target = args.target
-
-            metadata = {
-                "input_count": args.count,
-                "timeout_seconds": args.timeout,
-                "random_seed": args.seed,
-            }
-
-        else:
-            fixed_params = parse_fixed_params(args.fixed_param)
-
-            if args.param in fixed_params:
-                raise ValueError(
-                    "The fuzzed parameter cannot also be a fixed parameter."
+            if first:
+                print(
+                    color(
+                        "[+] FUZR initialized. Ready for authorized testing.\n",
+                        G,
+                    )
                 )
+                first = False
+            else:
+                print(color("[+] Ready.\n", G))
 
-            print(colorize(
-                f"[*] HTTP mode: {args.url}",
-                "38;5;51",
-            ))
+            choice = main_menu()
 
-            print(f"[*] Fuzzing parameter: {args.param}")
+            try:
+                if choice == "1":
+                    run_fuzzing()
+                    pause()
 
-            print(
-                f"[*] Preserving parameters: "
-                f"{', '.join(fixed_params.keys()) or 'None'}"
-            )
+                elif choice == "2":
+                    view_reports()
+                    pause()
 
-            results = run_http(
-                args.url,
-                args.param,
-                inputs,
-                args.timeout,
-                args.delay,
-                fixed_params,
-            )
+                elif choice == "3":
+                    settings_menu()
+                    pause()
 
-            target = args.url
+                elif choice == "4":
+                    about()
+                    pause()
 
-            metadata = {
-                "parameter": args.param,
-                "fixed_parameter_names": list(fixed_params.keys()),
-                "input_count": args.count,
-                "timeout_seconds": args.timeout,
-                "request_delay_seconds": args.delay,
-                "random_seed": args.seed,
-            }
+                elif choice == "0":
+                    print(
+                        color(
+                            "\nThank you for using FUZR. Test responsibly.\n",
+                            P,
+                        )
+                    )
+                    return 0
 
-        json_path, summary = save_report(
-            args.mode,
-            target,
-            results,
-            metadata,
-        )
+                else:
+                    print(color("Invalid option.", R))
+                    time.sleep(1)
 
-        html_path = json_path.with_suffix(".html")
+            except (
+                ValueError,
+                OSError,
+                json.JSONDecodeError,
+            ) as exc:
+                print(color(f"\n[!] {exc}", R))
+                pause()
 
-        print_summary(summary)
-
-        print()
-
-        print(colorize(
-            f"[+] JSON report: {json_path}",
-            "32",
-        ))
-
-        print(colorize(
-            f"[+] HTML report: {html_path}",
-            "32",
-        ))
-
-    except (ValueError, FileNotFoundError, OSError) as exc:
-        print(colorize(
-            f"[!] Error: {exc}",
-            "31",
-        ), file=sys.stderr)
-
-        return 1
-
-    return 0
+    except (KeyboardInterrupt, EOFError):
+        print(color("\n[!] FUZR closed.", Y))
+        return 0
 
 
 if __name__ == "__main__":

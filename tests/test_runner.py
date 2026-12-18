@@ -1,107 +1,103 @@
+
 import unittest
 from unittest.mock import MagicMock, patch
 
-import requests
-
+from fuzr.core.runner import run_http, validate_target_url
 from fuzr.core.results import build_summary
-from fuzr.core.runner import run_http
 
 
-class HttpRunnerTests(unittest.TestCase):
-
-    @patch("fuzr.core.runner._validate_lab_url")
+class RunnerTests(unittest.TestCase):
+    @patch("fuzr.core.runner.validate_target_url")
     @patch("fuzr.core.runner.requests.Session")
-    def test_preserves_fixed_parameters_and_fuzzes_selected_parameter(
-        self, session_class, validate_url
-    ):
-        session = MagicMock()
-        session_class.return_value = session
-        response = MagicMock()
-        response.status_code = 200
-        response.content = b"OK"
-        session.get.return_value = response
-
-        results = run_http(
-            "http://127.0.0.1/example?page=lookup",
-            "username",
-            ["fuzz-value"],
-            delay=0,
-            fixed_params={
-                "password": "test",
-                "submit": "View Account Details",
-            },
-        )
-
-        validate_url.assert_called_once()
-        session.get.assert_called_once_with(
-            "http://127.0.0.1/example?page=lookup",
-            params={
-                "password": "test",
-                "submit": "View Account Details",
-                "username": "fuzz-value",
-            },
-            timeout=3.0,
-            allow_redirects=False,
-        )
-        self.assertEqual(results[0]["status"], "ok")
-        session.close.assert_called_once()
-
-    @patch("fuzr.core.runner._validate_lab_url")
-    @patch("fuzr.core.runner.requests.Session")
-    def test_classifies_http_500_as_server_error(
-        self, session_class, validate_url
-    ):
+    def test_get_parameter_and_classification(self, session_class, validate):
         session = MagicMock()
         session_class.return_value = session
         response = MagicMock()
         response.status_code = 500
-        response.content = b"Server error"
+        response.content = b"error"
         session.get.return_value = response
 
-        results = run_http(
-            "http://127.0.0.1/",
-            "input",
-            ["test"],
-            delay=0,
+        result = run_http(
+            "http://127.0.0.1/search",
+            "q",
+            ["x"],
+            delay=0.1,
         )
 
-        self.assertEqual(results[0]["status"], "server_error")
-        self.assertEqual(results[0]["http_status"], 500)
+        self.assertEqual(result[0]["status"], "server_error")
+        session.get.assert_called_once()
+        validate.assert_called_once()
 
-    def test_rejects_fuzzed_parameter_as_fixed_parameter(self):
+    @patch("fuzr.core.runner.validate_target_url")
+    @patch("fuzr.core.runner.requests.Session")
+    def test_post_form(self, session_class, validate):
+        session = MagicMock()
+        session_class.return_value = session
+        response = MagicMock()
+        response.status_code = 200
+        response.content = b"ok"
+        session.post.return_value = response
+
+        result = run_http(
+            "http://127.0.0.1/form",
+            "name",
+            ["x"],
+            method="POST",
+            body_mode="form",
+            base_data={"submit": "yes"},
+            delay=0.1,
+        )
+
+        self.assertEqual(result[0]["status"], "ok")
+        self.assertEqual(
+            session.post.call_args.kwargs["data"],
+            {"submit": "yes", "name": "x"},
+        )
+
+    @patch("fuzr.core.runner.validate_target_url")
+    @patch("fuzr.core.runner.requests.Session")
+    def test_post_json(self, session_class, validate):
+        session = MagicMock()
+        session_class.return_value = session
+        response = MagicMock()
+        response.status_code = 201
+        response.content = b"ok"
+        session.post.return_value = response
+
+        run_http(
+            "http://127.0.0.1/api",
+            "username",
+            ["x"],
+            method="POST",
+            body_mode="json",
+            base_data={"role": "user"},
+            delay=0.1,
+        )
+
+        self.assertEqual(
+            session.post.call_args.kwargs["json"],
+            {"role": "user", "username": "x"},
+        )
+
+    def test_reject_invalid_url_scheme(self):
         with self.assertRaises(ValueError):
-            run_http(
-                "http://127.0.0.1/",
-                "username",
-                ["test"],
-                delay=0,
-                fixed_params={"username": "fixed"},
-            )
+            validate_target_url("ftp://127.0.0.1")
 
-    def test_rejects_negative_delay(self):
-        with self.assertRaises(ValueError):
-            run_http(
-                "http://127.0.0.1/",
-                "input",
-                ["test"],
-                delay=-0.1,
-            )
-
-
-class ResultSummaryTests(unittest.TestCase):
-
-    def test_counts_execution_errors_as_other_errors(self):
+    def test_summary(self):
         summary = build_summary([
             {"status": "ok"},
-            {"status": "execution_error"},
+            {"status": "client_error"},
+            {"status": "server_error"},
+            {"status": "timeout"},
             {"status": "request_error"},
-            {"status": "crash"},
         ])
 
-        self.assertEqual(summary["total"], 4)
+        self.assertEqual(summary["total"], 5)
         self.assertEqual(summary["passed"], 1)
-        self.assertEqual(summary["crashes"], 1)
-        self.assertEqual(summary["other_errors"], 2)
+        self.assertEqual(summary["client_errors"], 1)
+        self.assertEqual(summary["server_errors"], 1)
+        self.assertEqual(summary["timeouts"], 1)
+        self.assertEqual(summary["other_errors"], 1)
 
 
 if __name__ == "__main__":
