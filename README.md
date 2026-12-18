@@ -1,420 +1,192 @@
+# FUZR — HTTP/HTTPS Application Fuzzing Framework
 
-# FUZR — HTTP Application Fuzzing Framework
+<p align="center"><strong>FIND. FUZZ. FIX.</strong></p>
 
-<p align="center">
-  <img src="assets/fuzr_logo.png" alt="FUZR Logo" width="420">
-</p>
+FUZR is an interactive, terminal-based HTTP input fuzzing framework for controlled robustness testing of web applications. It generates reproducible malformed, boundary-length, unusual-character, Unicode, and randomized inputs; sends them to one selected parameter; analyses the resulting HTTP responses; and produces a PDF report.
 
-<p align="center">
-  <strong>FIND. FUZZ. FIX.</strong>
-  <br>
-  An Interactive HTTP/HTTPS Application Fuzzing Framework
-</p>
-
----
-
-## Overview
-
-FUZR is a lightweight, interactive Python-based application fuzzing framework designed to examine how web applications handle unexpected, malformed, oversized, randomized, and boundary-based input.
-
-It sends automatically generated inputs to selected HTTP/HTTPS application parameters, monitors the resulting responses, classifies observed behavior, and generates structured PDF reports.
-
-FUZR was developed as an educational cybersecurity project with a focus on web application input handling, controlled fuzzing, and automated response analysis.
-
-The framework is intended for authorized testing environments, including OWASP Broken Web Applications (BWA), Mutillidae, Metasploitable web services, and other locally hosted or explicitly authorized HTTP/HTTPS endpoints.
+FUZR is **application-independent**. It is not built specifically for Mutillidae, OWASP BWA, DVWA, Juice Shop, or any single web application. It can test an HTTP/HTTPS endpoint when the endpoint, request method, parameter, and required preserved fields are known and the operator is authorised to test it.
 
 ## Features
 
-- **Interactive Terminal Interface:** Menu-driven interface for configuring and executing fuzzing sessions.
-- **HTTP and HTTPS Support:** Tests authorized HTTP and HTTPS endpoints.
-- **Multiple Request Types:** Supports GET query parameters, POST form fields, and POST JSON fields.
-- **Automated Input Generation:** Generates empty, randomized, malformed, oversized, special-character, and boundary-length inputs.
-- **Configurable Testing:** Configure request count, timeout, request delay, maximum input length, and random seed.
-- **Response Monitoring:** Records HTTP status codes, response sizes, response times, and request errors.
-- **Result Classification:** Categorizes successful responses, client errors, server errors, warnings, timeouts, and other request errors.
-- **PDF Reporting:** Generates formatted A4 PDF reports using ReportLab.
-- **Custom PDF Branding:** Includes the FUZR logo, structured tables, page borders, and page numbering.
-- **Report History:** Lists and opens previously generated PDF reports through the interactive interface.
-- **Target Validation:** Restricts resolved target addresses to private, loopback, or link-local IP ranges.
-
-## Project Scope
-
-FUZR focuses specifically on HTTP-based application fuzzing.
-
-Its current functionality includes:
-
-- HTTP GET query parameter fuzzing.
-- HTTP POST form field fuzzing.
-- HTTP POST JSON field fuzzing.
+- Interactive terminal menu; no command-line arguments required for normal use.
 - HTTP and HTTPS endpoint support.
-- Automated input generation.
-- HTTP response monitoring.
-- Response classification.
-- PDF report generation.
+- GET query parameter fuzzing.
+- POST `application/x-www-form-urlencoded` field fuzzing.
+- POST JSON top-level property fuzzing.
+- Preserves additional query/form/JSON fields supplied in the CLI workflow.
+- Fixed test corpus plus seeded random inputs for repeatability.
+- Configurable request count, timeout, inter-request delay, maximum input length, and random seed.
+- Baseline response comparison for response-size and response-time anomalies, with echoed-input bytes excluded from the size comparison.
+- Input reflection detection for inputs of four or more characters, including common literal, HTML-escaped, JSON-escaped, and URL-encoded forms.
+- Response-body signature detection for common database, application, template, parser, file-system, LDAP, debug-page, and configuration-disclosure messages.
+- HTTP status classification, timeout/request-error handling, response length, elapsed time, and response hashing.
+- Formatted multi-page PDF reports and report history in the interactive menu.
+- Basic target validation restricts resolved addresses to loopback, private, or link-local ranges.
 
-FUZR is not intended to be a complete vulnerability scanner, penetration testing suite, load-testing utility, or automated exploitation framework.
+## Detection coverage
 
-## How FUZR Works
+FUZR looks for recognisable response evidence in these categories:
 
-A typical fuzzing session follows this workflow:
-
-1. **Target Selection:** The user enters an authorized HTTP/HTTPS endpoint.
-2. **Request Configuration:** The user selects GET, POST form, or POST JSON.
-3. **Parameter Selection:** The user identifies the parameter or field to fuzz.
-4. **Input Generation:** FUZR generates inputs according to the selected configuration.
-5. **Request Execution:** Generated inputs are sent to the target.
-6. **Response Monitoring:** FUZR records HTTP responses, response sizes, execution times, and request errors.
-7. **Result Classification:** Responses are categorized for easier analysis.
-8. **PDF Report Generation:** FUZR produces a report containing the testing configuration, execution summary, and individual request results.
-
-## Supported Testing Types
-
-| Testing Type | Description |
+| Category | Examples of response evidence |
 |---|---|
-| HTTP GET | Fuzzes URL query parameters. |
-| HTTP POST Form | Fuzzes form-encoded POST fields. |
-| HTTP POST JSON | Fuzzes JSON POST fields. |
-| HTTPS | Supports encrypted HTTP connections through Python Requests. |
+| SQL/database syntax | MySQL, PostgreSQL, SQLite, SQL Server, Oracle, DB2 error formats and SQLSTATE messages |
+| Other database errors | MongoDB, Redis, Cassandra, and Elasticsearch exception markers |
+| Stack traces | Python tracebacks, Java/.NET frames, Node-style frames, Ruby traces, Go goroutine traces, Rust panic traces, and PHP trace lines |
+| Application exceptions | Common Python, Java, .NET, JavaScript, PHP, and runtime exception names |
+| Template engines | Jinja, Twig, Smarty, FreeMarker, Velocity, Pebble, and Thymeleaf error markers |
+| Parser/serialization | JSON, XML, YAML, and related parser error messages |
+| File-system errors | File-not-found, access-denied, and failed-include/open messages |
+| LDAP/directory services | LDAP result/error names and Java naming/directory exceptions |
+| Debug-page disclosure | Common development/debug page markers such as Werkzeug, Django DEBUG, Laravel Ignition, Symfony, ASP.NET, and Spring Boot error pages |
+| Configuration disclosure | Recognisable private-key headers and selected environment/secret configuration assignments |
 
-### Input Generation
+These are heuristic signatures, not a complete catalogue of application errors. Custom error pages, localisation, sanitisation, generic HTTP 500 pages, hidden server-side logs, and framework-specific response formats can prevent detection. A detected signature is evidence exposed in the HTTP response; it does not, by itself, prove a vulnerability. Likewise, no finding does not prove that an application is secure.
 
-FUZR generates different types of inputs to observe how an application handles unexpected data.
+### Other response indicators
 
-Examples include:
+- **Input reflection:** reports when the exact fuzz input (minimum length four) appears in the response body. Reflection alone does not establish XSS.
+- **Response-length anomaly:** compares the response body with the baseline using the greater of 100 bytes or 20% of baseline length as the threshold. Before comparison, FUZR removes recognised copies of the current test input from a temporary comparison copy of the response. It recognises literal, common HTML-escaped, JSON-escaped, and URL-encoded forms. This avoids treating an application that simply echoes a long input as a size anomaly. The original response length remains unchanged in the PDF Bytes column, while the evidence column reports the echo-adjusted delta and the number of echoed bytes excluded. Unrelated response growth remains eligible for anomaly detection.
+- **Timing anomaly:** flags responses whose duration is at least the greater of three times the baseline duration or one second longer than the baseline. Network jitter and server load can cause false positives.
+- **HTTP status and request outcomes:** records normal 2xx/3xx responses, 4xx client errors, 5xx server errors, 408/429 warnings, timeouts, and other request errors.
 
-- Empty values.
-- Randomized strings.
-- Oversized inputs.
-- Special characters.
-- Malformed strings.
-- Unexpected input combinations.
-- Boundary-length inputs.
+## Supported request formats
 
-The number and maximum length of generated inputs can be configured by the user.
+| Mode | What is fuzzed | What can be preserved |
+|---|---|---|
+| GET query | One query-string parameter | Other query parameters supplied in the CLI |
+| POST form | One form field | Other form fields supplied in the CLI |
+| POST JSON | One top-level JSON property | Other top-level JSON properties supplied in the CLI |
 
-## Technology Stack
+FUZR does not currently provide crawling, browser automation, automatic login/session workflows, multipart upload fuzzing, GraphQL or WebSocket testing, custom header configuration, or process/binary fuzzing.
 
-| Component | Technology |
-|---|---|
-| Programming Language | Python 3 |
-| HTTP Request Handling | Requests |
-| PDF Report Generation | ReportLab |
-| Terminal Interface | Python CLI |
-| Automated Testing | Python unittest |
+## Safety and target restrictions
 
-## Project Structure
-
-```text
-FUZR/
-│
-├── assets/
-│   └── fuzr_logo.png
-│
-├── fuzr/
-│   ├── __init__.py
-│   ├── __main__.py
-│   ├── cli.py
-│   │
-│   └── core/
-│       ├── __init__.py
-│       ├── generators.py
-│       ├── runner.py
-│       └── results.py
-│
-├── reports/
-│   └── .gitkeep
-│
-├── tests/
-│   ├── test_generators.py
-│   └── test_runner.py
-│
-├── test_server.py
-├── .gitignore
-├── requirements.txt
-└── README.md
-```
-
-### Core Modules
-
-| File | Responsibility |
-|---|---|
-| `fuzr/cli.py` | Interactive terminal interface and fuzzing configuration. |
-| `fuzr/core/generators.py` | Generates fuzzing inputs. |
-| `fuzr/core/runner.py` | Validates target URLs, executes HTTP requests, and collects responses. |
-| `fuzr/core/results.py` | Calculates execution summaries and generates PDF reports. |
-| `fuzr/__main__.py` | Enables execution through `python -m fuzr`. |
-| `assets/fuzr_logo.png` | Logo displayed at the beginning of generated PDF reports. |
-| `test_server.py` | Local test server used for controlled development and testing. |
-| `tests/` | Automated unit tests for the framework. |
-| `reports/` | Stores generated PDF reports locally. |
-
-## Requirements
-
-- Python 3.10 or later.
-- pip.
-- Requests.
-- ReportLab.
-- An authorized HTTP/HTTPS testing endpoint.
-- A virtual environment (recommended).
-
-Dependencies are listed in `requirements.txt`.
+- Use FUZR only against systems you own or have explicit permission to test.
+- The interactive workflow requires the operator to confirm ownership or authorisation.
+- The URL validator permits HTTP/HTTPS targets that resolve only to loopback, private, or link-local addresses. This is a basic safeguard, not a replacement for network isolation or written authorisation.
+- Defaults are conservative: 50 fuzz requests, 5-second timeout, 0.5-second delay, 1,024-character maximum input, and seed 42.
+- Supported CLI limits: 1–5,000 fuzz requests, 1–60-second timeout, 0.1–30-second delay, and 1–4,096-character maximum input.
+- Redirects are not followed automatically.
+- FUZR is not a load-testing or denial-of-service tool. Stop testing if the target becomes unstable.
+- Use dummy data. Do not put real passwords, session cookies, API keys, or other secrets into requests or reports.
 
 ## Installation
 
-### 1. Clone the Repository
+### Windows PowerShell
 
-```bash
-git clone https://github.com/fxdcybr/FUZR.git
+```powershell
 cd FUZR
-```
-
-### 2. Create a Virtual Environment
-
-**Windows PowerShell:**
-
-```powershell
-python -m venv .venv
-```
-
-**Linux:**
-
-```bash
-python3 -m venv .venv
-```
-
-### 3. Activate the Virtual Environment
-
-**Windows PowerShell:**
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-**Linux:**
-
-```bash
-source .venv/bin/activate
-```
-
-### 4. Install Dependencies
-
-```bash
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-## Running FUZR
+### Kali Linux / Linux
 
-Run the following command from the project root directory:
+```bash
+cd FUZR
+sudo apt update
+sudo apt install python3 python3-venv -y
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+## Run FUZR
+
+With the virtual environment activated:
 
 ```bash
 python -m fuzr
 ```
 
-The interactive terminal interface provides these options:
+The menu offers:
 
-```text
-[1] Start HTTP/HTTPS Fuzzing
-[2] View Previous PDF Reports
-[3] Configure Testing Settings
-[4] About FUZR
-[0] Exit
+1. Start HTTP/HTTPS Fuzzing
+2. View Previous PDF Reports
+3. Configure Testing Settings
+4. About FUZR
+0. Exit
+
+The fuzzing workflow asks for the target URL, request type, parameter/field name, optional preserved fields, authorisation confirmation, request count, timeout, delay, and maximum generated input length. It does not ask the operator to type each individual fuzz input; inputs are generated by `fuzr/core/generators.py`.
+
+## Validate the detection engine locally
+
+The repository includes `test_server.py`, a loopback-only fixture server. It returns simulated HTTP error bodies for known `TRIGGER_*` values so the response analyser can be tested without relying on a third-party application. These messages are synthetic and do not execute SQL, access files, query LDAP, or demonstrate real vulnerabilities.
+
+**Terminal 1 — start the fixture server:**
+
+```powershell
+python test_server.py
 ```
 
-Select an option to navigate through the framework.
+or on Linux/Kali:
 
-## Starting a Fuzzing Session
-
-When starting a fuzzing session, FUZR guides the user through the following steps:
-
-1. Enter the target URL.
-2. Select the request type.
-3. Enter the parameter or field to fuzz.
-4. Specify additional fields that should be preserved, if required.
-5. Confirm that the target is owned by the user or that explicit testing permission has been obtained.
-6. Configure the fuzzing parameters.
-7. Execute the fuzzing session.
-8. Review the execution summary and generated PDF report.
-
-### Testing Configuration
-
-| Parameter | Default | Allowed Range |
-|---|---:|---|
-| Request Count | 50 | 1–5000 |
-| Timeout | 5 seconds | 1–60 seconds |
-| Request Delay | 0.5 seconds | 0.1–30 seconds |
-| Maximum Input Length | 1024 characters | 1–4096 characters |
-| Random Seed | 42 | 0–2147483647 |
-
-The random seed allows generated inputs to be reproduced when the same configuration and generator implementation are used.
-
-## Understanding the Results
-
-FUZR classifies HTTP responses and request failures into the following categories:
-
-| Classification | Meaning |
-|---|---|
-| `ok` | HTTP response status between 200 and 399. |
-| `warning` | HTTP 408 or 429 response. |
-| `client_error` | HTTP 4xx response other than 408 and 429. |
-| `server_error` | HTTP 5xx response. |
-| `unexpected_status` | Other HTTP status codes. |
-| `timeout` | Request exceeded the configured timeout. |
-| `request_error` | Another request-related failure occurred. |
-
-An HTTP 500 response, timeout, or unusual response does not automatically prove a vulnerability. Results require manual investigation and validation in the context of the target application.
-
-## PDF Reporting
-
-FUZR generates a PDF report after each completed fuzzing session.
-
-Reports are stored in the `reports/` directory.
-
-Each report contains:
-
-- FUZR logo and report identification.
-- Target URL and testing mode.
-- Report generation timestamp.
-- Testing configuration.
-- Execution summary.
-- Total number of requests.
-- Successful responses.
-- Client and server errors.
-- Warnings and timeouts.
-- Individual request results.
-- Tested input values.
-- HTTP response codes.
-- Response sizes.
-- Request execution times.
-- Request error details.
-- Analyst notes and validation disclaimer.
-
-### PDF Report Design
-
-Generated reports use:
-
-- A4 page size.
-- FUZR logo centered at the beginning of the report.
-- Times New Roman typography where available.
-- 12 pt normal body text.
-- 14–16 pt section headings.
-- Navy and cyan styling.
-- Page borders and page numbering.
-- Structured tables for request results.
-
-ReportLab's built-in Times fonts are used as a fallback if Times New Roman is unavailable.
-
-Long input values and error messages may be shortened in the PDF to preserve table layout. This affects report presentation only; it does not change the inputs sent during fuzzing.
-
-### Accessing Previous Reports
-
-Select the following option from the main menu:
-
-```text
-[2] View Previous PDF Reports
+```bash
+python3 test_server.py
 ```
 
-FUZR lists previously generated PDF reports and allows the user to open a selected report using the system's default PDF viewer.
+The server listens on `http://127.0.0.1:8888/`.
 
-## Testing the Framework
+**Terminal 2 — run FUZR:**
 
-FUZR includes automated unit tests for its core functionality.
+```powershell
+python -m fuzr
+```
 
-Run the tests using:
+Select GET query mode, use parameter name `username`, preserve no other fields, confirm authorisation, and use at least 30 requests. The default generated corpus includes fixture cases for SQL errors, application exceptions, stack traces, template errors, parser errors, file-system errors, LDAP errors, and debug disclosures. The fixtures are only recognised by this local test server; other applications simply receive them as ordinary input values.
+
+## Reports
+
+Each completed run creates one PDF in `reports/`. The PDF includes:
+
+- Target and run configuration.
+- Summary metrics for HTTP outcomes, timeouts, and request errors.
+- A category-by-category detector summary.
+- Individual test inputs and response status/size/time.
+- Detected response evidence, including signature categories, raw response deltas, echo-adjusted size differences, and echoed bytes excluded from comparison.
+- Interpretation and limitations notes.
+
+The interactive report-history menu opens previous PDF files. Generated PDFs are local artefacts and should be reviewed before sharing because they can contain target URLs and test input values.
+
+## Project structure
+
+```text
+FUZR/
+├── assets/
+│   └── fuzr_logo.png
+├── fuzr/
+│   ├── __init__.py
+│   ├── __main__.py
+│   ├── cli.py
+│   └── core/
+│       ├── __init__.py
+│       ├── generators.py
+│       ├── runner.py
+│       └── results.py
+├── reports/
+├── tests/
+│   ├── test_generators.py
+│   └── test_runner.py
+├── test_server.py
+├── requirements.txt
+└── README.md
+```
+
+## Run the test suite
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-The test suite covers:
+The tests cover input generation, reproducibility, input bounds, database/framework error signatures, false-positive resistance for generic error text, literal/HTML/JSON reflection normalization, residual response-size anomaly detection, timing analysis, GET/POST form/POST JSON request construction, timeout and baseline-error handling, status classification, report summaries, and PDF generation.
 
-- Input generation.
-- Random seed reproducibility.
-- Input count validation.
-- Maximum input length validation.
-- HTTP request execution.
-- GET and POST request handling.
-- Request error classification.
-- Execution summary generation.
+## Limitations
 
-The unit tests validate the framework's internal functionality. They are separate from live testing against intentionally vulnerable applications.
+FUZR analyses the response visible to its HTTP client. It cannot inspect application source code, server logs, database logs, memory, execution paths, or code coverage. It does not verify exploitability or automatically confirm root cause. Error signatures can be missed or falsely matched depending on the response format. Timing and response-size differences can result from ordinary application behaviour or network conditions. Use server-side telemetry and manual reproduction to validate important findings.
 
-### Local Test Server
+## Responsible use
 
-A local test server is included in the repository for controlled development testing.
-
-Run it from the project root:
-
-```bash
-python test_server.py
-```
-
-The server is intended for local testing only. It is not a production web application or a substitute for testing against a deliberately vulnerable lab.
-
-## Security Considerations and Limitations
-
-FUZR is intended for authorized security testing in controlled environments.
-
-Current limitations include:
-
-- No automatic endpoint crawling or discovery.
-- No browser-based GUI testing.
-- No automated login or authentication workflows.
-- No dedicated cookie or session management workflow.
-- No custom authentication header configuration.
-- No multipart file-upload fuzzing.
-- No GraphQL or WebSocket fuzzing.
-- No automatic exploitation.
-- No automatic remote crash confirmation.
-- No code coverage-guided fuzzing.
-- No automatic vulnerability verification.
-
-HTTPS uses Python Requests' default TLS certificate verification. Self-signed certificates are not automatically trusted unless their issuing certificate is configured in the environment.
-
-FUZR validates target URLs and restricts resolved target addresses to private, loopback, or link-local IP ranges. This is a basic safeguard, not a replacement for network isolation or authorization.
-
-## Responsible Use
-
-Only use FUZR against systems you own or have explicit permission to test.
-
-- Obtain authorization before testing.
-- Use isolated lab environments whenever possible.
-- Use dummy accounts and test data.
-- Start with conservative request counts and delays.
-- Avoid testing production systems without an approved testing plan.
-- Stop testing if the target application becomes unstable.
-- Review unusual responses manually.
-
-FUZR is not designed for stress testing or denial-of-service activity.
-
-## Future Improvements
-
-Potential future improvements include:
-
-- Additional payload generation strategies.
-- More detailed response anomaly detection.
-- Improved PDF report visualization.
-- Additional HTTP request configuration options.
-- Enhanced result analysis.
-- Expanded automated test coverage.
-
-These are potential improvements and are not necessarily implemented in the current version.
-
-## Disclaimer
-
-FUZR is an educational cybersecurity project developed for learning, experimentation, and authorized application security testing.
-
-The developer is not responsible for misuse of this framework or damage caused by unauthorized testing.
-
-Use FUZR responsibly and only against systems you own or have permission to assess.
-
-## Author
-
-**Fahad Hamid**
-
-Cybersecurity Student | Application Security & Fuzzing
-
-GitHub: [@fxdcybr](https://github.com/fxdcybr)
-
-## License
-
-Refer to the repository for licensing information.
+FUZR is an educational application-testing framework. Use it only on systems you own or are explicitly authorised to assess, follow the applicable rules of engagement, isolate intentionally vulnerable labs, and use conservative settings.
